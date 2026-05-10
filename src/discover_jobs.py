@@ -40,6 +40,7 @@ class Sleep:
 
 
 TIMEOUT = 20
+MAX_WAIT_RETRIES = 3
 
 
 class Selector:
@@ -54,6 +55,21 @@ async def human_sleep(config: tuple):
 	await asyncio.sleep(duration)
 
 
+async def wait_for_with_retry(page, selector: str, timeout: int = TIMEOUT):
+	for attempt in range(MAX_WAIT_RETRIES):
+		try:
+			element = await page.wait_for(selector, timeout=timeout)
+			await human_sleep(Sleep.SHORT)
+			return element
+		except Exception as e:
+			if attempt < MAX_WAIT_RETRIES - 1:
+				print(
+					f"[WARN] Attempt {attempt + 1}/{MAX_WAIT_RETRIES} failed for '{selector}': {type(e).__name__}"
+				)
+	print(f"[WARN] Selector '{selector}' not found after {MAX_WAIT_RETRIES} attempts")
+	return None
+
+
 async def find_button_by_text(page, text: str):
 	all_buttons = await page.find_all("button")
 	for btn in all_buttons:
@@ -64,13 +80,7 @@ async def find_button_by_text(page, text: str):
 
 
 async def wait_and_sleep(page, selector: str, timeout: int = 10):
-	element = None
-	with suppress(Exception):
-		element = await page.wait_for(selector, timeout=timeout)
-	if element is None:
-		print(f"[WARN] wait_and_sleep: selector '{selector}' not found")
-	await human_sleep(Sleep.SHORT)
-	return element
+	return await wait_for_with_retry(page, selector, timeout=timeout)
 
 
 async def wait_for_condition(condition_fn, timeout: int = 10):
@@ -268,11 +278,8 @@ async def run_single_search(
 		print(f"[LINK] [{profile_key}] Page {current_page + 1}")
 		await page.get(search_url)
 
-		try:
-			await page.wait_for(Selector.JOB_LINK, timeout=TIMEOUT)
-			await human_sleep(Sleep.SHORT)
-		except Exception as e:
-			print(f"[WARN] Error waiting for selector: {type(e).__name__}: {e}")
+		element = await wait_for_with_retry(page, Selector.JOB_LINK)
+		if element is None:
 			await human_sleep(Sleep.MEDIUM)
 			continue
 
