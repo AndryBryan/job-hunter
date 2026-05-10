@@ -31,6 +31,7 @@ LOGIN_PASSWORD = os.environ["LOGIN_PASSWORD"]
 LOGIN_URL = os.environ["LOGIN_URL"]
 
 PROFILES_FILE = Path(__file__).parent / "search_profiles.json"
+BROWSER_PROFILE_DIR = Path(__file__).parent.parent / ".browser_profile"
 JOB_URL_DOMAIN = BASE_URL.split("://")[-1]
 
 DEFAULT_PROFILE: dict[str, Any] = {
@@ -42,6 +43,100 @@ DEFAULT_PROFILE: dict[str, Any] = {
 	"site_type": "all",
 	"results_per_page": 50,
 }
+
+SORT_OPTIONS = {"relevance", "date"}
+SITE_TYPE_OPTIONS = {"all", "jobsite", "employer"}
+JOB_TYPE_OPTIONS = {
+	"efetivo",
+	"temporario",
+	"freelancer",
+	"estagio",
+	"trainee",
+	"meio_periodo",
+	"tempo_integral",
+	"autonomo",
+	"voluntario",
+	"aprendiz",
+	"comissionado",
+}
+
+
+def _convert_to_int(value: Any, field_name: str, profile_idx: int) -> int | None:
+	if value is None:
+		return None
+	if isinstance(value, int):
+		return value
+	if isinstance(value, str):
+		try:
+			return int(value)
+		except ValueError as err:
+			raise ValueError(
+				f"Profile {profile_idx}: '{field_name}' must be an integer, got '{value}'"
+			) from err
+	raise ValueError(
+		f"Profile {profile_idx}: '{field_name}' must be an integer, got {type(value).__name__}"
+	)
+
+
+def validate_profiles(profiles: list[dict[str, Any]]) -> None:
+	if not profiles:
+		raise ValueError("search_profiles.json is empty.")
+
+	for idx, profile in enumerate(profiles):
+		if not profile.get("query"):
+			raise ValueError(f"Profile {idx}: 'query' is required and cannot be empty.")
+		if not profile.get("location"):
+			raise ValueError(f"Profile {idx}: 'location' is required and cannot be empty.")
+
+		if not isinstance(profile["query"], str) or not profile["query"].strip():
+			raise ValueError(f"Profile {idx}: 'query' must be a non-empty string.")
+
+		if not isinstance(profile["location"], str) or not profile["location"].strip():
+			raise ValueError(f"Profile {idx}: 'location' must be a non-empty string.")
+
+		radius = _convert_to_int(profile.get("radius"), "radius", idx)
+		if radius is not None and radius < 0:
+			raise ValueError(f"Profile {idx}: 'radius' must be a positive integer, got {radius}")
+		if radius is not None:
+			profile["radius"] = radius
+
+		days_back = _convert_to_int(profile.get("days_back"), "days_back", idx)
+		if days_back is not None and days_back < 0:
+			raise ValueError(f"Profile {idx}: 'days_back' must be a positive integer, got {days_back}")
+		if days_back is not None:
+			profile["days_back"] = days_back
+
+		max_pages = _convert_to_int(profile.get("max_pages"), "max_pages", idx)
+		if max_pages is not None and max_pages < 1:
+			raise ValueError(f"Profile {idx}: 'max_pages' must be at least 1, got {max_pages}")
+		if max_pages is not None:
+			profile["max_pages"] = max_pages
+
+		results_per_page = _convert_to_int(profile.get("results_per_page"), "results_per_page", idx)
+		if results_per_page is not None and results_per_page < 1:
+			raise ValueError(
+				f"Profile {idx}: 'results_per_page' must be at least 1, got {results_per_page}"
+			)
+		if results_per_page is not None:
+			profile["results_per_page"] = results_per_page
+
+		sort = profile.get("sort")
+		if sort is not None and sort not in SORT_OPTIONS:
+			raise ValueError(
+				f"Profile {idx}: 'sort' must be one of {sorted(SORT_OPTIONS)}, got '{sort}'"
+			)
+
+		site_type = profile.get("site_type")
+		if site_type is not None and site_type not in SITE_TYPE_OPTIONS:
+			raise ValueError(
+				f"Profile {idx}: 'site_type' must be one of {sorted(SITE_TYPE_OPTIONS)}, got '{site_type}'"
+			)
+
+		job_type = profile.get("job_type")
+		if job_type is not None and job_type not in JOB_TYPE_OPTIONS:
+			raise ValueError(
+				f"Profile {idx}: 'job_type' must be one of {sorted(JOB_TYPE_OPTIONS)}, got '{job_type}'"
+			)
 
 
 class Sleep:
@@ -215,6 +310,18 @@ def _build_output(
 _loaded_profiles: list[dict[str, Any]] = []
 
 
+async def check_logged_in(browser) -> bool:
+	logger.info("Checking login status...")
+	page = await browser.get(BASE_URL)
+	await human_sleep(Sleep.MEDIUM)
+
+	is_logged_in = await page.evaluate(
+		"window.mosaic?.initialData?.isLoggedIn ?? false"
+	)
+	logger.info("Login status: %s", is_logged_in)
+	return is_logged_in
+
+
 async def login_to_indeed(browser) -> Any:
 	logger.info("Attempting to log in to Indeed via Google...")
 
@@ -280,7 +387,7 @@ async def login_to_indeed(browser) -> Any:
 		raise RuntimeError(
 			f"Login verification failed: Redirected away from Indeed to '{indeed_tab.url}'"
 		)
-	logger.info("Login successful! Indeed tab confirmed at: %s", indeed_tab.url)
+	logger.info("Login successful!")
 	return indeed_tab
 
 
@@ -384,17 +491,13 @@ async def discover_ids() -> None:
 	with profiles_file.open(encoding="utf-8") as f:
 		_loaded_profiles = json.load(f)
 
-	if not _loaded_profiles:
-		raise ValueError("search_profiles.json is empty.")
-
-	for idx, profile in enumerate(_loaded_profiles):
-		if not profile.get("query"):
-			raise ValueError(f"Profile {idx}: 'query' is required")
-		if not profile.get("location"):
-			raise ValueError(f"Profile {idx}: 'location' is required")
+	validate_profiles(_loaded_profiles)
 
 	output_file = get_output_file_path()
-	browser = await nodriver.start(headless=HEADLESS)
+	BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+	browser = await nodriver.start(
+		headless=HEADLESS, user_data_dir=str(BROWSER_PROFILE_DIR)
+	)
 
 	job_list: list[dict[str, Any]] = []
 	seen_job_keys: set[str] = set()
@@ -403,7 +506,12 @@ async def discover_ids() -> None:
 	run_started_at = datetime.now().strftime("%d-%m-%Y_%H-%M")
 
 	try:
-		page = await login_to_indeed(browser)
+		if await check_logged_in(browser):
+			logger.info("Already logged in, using existing session")
+			page = browser.tabs[0]
+		else:
+			logger.info("Not logged in, performing login")
+			page = await login_to_indeed(browser)
 
 		for idx, user_profile in enumerate(_loaded_profiles):
 			profile_key = f"{user_profile['query']}:{user_profile['location']}"
