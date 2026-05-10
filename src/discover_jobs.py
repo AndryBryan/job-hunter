@@ -13,6 +13,8 @@ from typing import Any
 import nodriver
 from dotenv import load_dotenv
 
+from captcha_handler import detect_cloudflare_challenge, wait_for_captcha_resolution
+
 
 logger = logging.getLogger("discover_jobs")
 handler = logging.StreamHandler()
@@ -85,7 +87,9 @@ def validate_profiles(profiles: list[dict[str, Any]]) -> None:
 		if not profile.get("query"):
 			raise ValueError(f"Profile {idx}: 'query' is required and cannot be empty.")
 		if not profile.get("location"):
-			raise ValueError(f"Profile {idx}: 'location' is required and cannot be empty.")
+			raise ValueError(
+				f"Profile {idx}: 'location' is required and cannot be empty."
+			)
 
 		if not isinstance(profile["query"], str) or not profile["query"].strip():
 			raise ValueError(f"Profile {idx}: 'query' must be a non-empty string.")
@@ -95,23 +99,31 @@ def validate_profiles(profiles: list[dict[str, Any]]) -> None:
 
 		radius = _convert_to_int(profile.get("radius"), "radius", idx)
 		if radius is not None and radius < 0:
-			raise ValueError(f"Profile {idx}: 'radius' must be a positive integer, got {radius}")
+			raise ValueError(
+				f"Profile {idx}: 'radius' must be a positive integer, got {radius}"
+			)
 		if radius is not None:
 			profile["radius"] = radius
 
 		days_back = _convert_to_int(profile.get("days_back"), "days_back", idx)
 		if days_back is not None and days_back < 0:
-			raise ValueError(f"Profile {idx}: 'days_back' must be a positive integer, got {days_back}")
+			raise ValueError(
+				f"Profile {idx}: 'days_back' must be a positive integer, got {days_back}"
+			)
 		if days_back is not None:
 			profile["days_back"] = days_back
 
 		max_pages = _convert_to_int(profile.get("max_pages"), "max_pages", idx)
 		if max_pages is not None and max_pages < 1:
-			raise ValueError(f"Profile {idx}: 'max_pages' must be at least 1, got {max_pages}")
+			raise ValueError(
+				f"Profile {idx}: 'max_pages' must be at least 1, got {max_pages}"
+			)
 		if max_pages is not None:
 			profile["max_pages"] = max_pages
 
-		results_per_page = _convert_to_int(profile.get("results_per_page"), "results_per_page", idx)
+		results_per_page = _convert_to_int(
+			profile.get("results_per_page"), "results_per_page", idx
+		)
 		if results_per_page is not None and results_per_page < 1:
 			raise ValueError(
 				f"Profile {idx}: 'results_per_page' must be at least 1, got {results_per_page}"
@@ -145,6 +157,7 @@ class Sleep:
 
 TIMEOUT = 20
 MAX_WAIT_RETRIES = 3
+CAPTCHA_TIMEOUT_SECONDS = 60
 
 
 class Selector:
@@ -205,7 +218,7 @@ async def wait_for_condition(
 	while not condition_fn():
 		if loop.time() - start > timeout:
 			raise TimeoutError("Condition not met")
-		await asyncio.sleep(0.5)
+		await asyncio.sleep(1)
 	await human_sleep(Sleep.SHORT)
 
 
@@ -314,6 +327,9 @@ async def check_logged_in(browser) -> bool:
 	page = await browser.get(BASE_URL)
 	await human_sleep(Sleep.MEDIUM)
 
+	if await detect_cloudflare_challenge(page):
+		await wait_for_captcha_resolution(page, CAPTCHA_TIMEOUT_SECONDS)
+
 	is_logged_in = await page.evaluate(
 		"window.mosaic?.initialData?.isLoggedIn ?? false"
 	)
@@ -326,6 +342,9 @@ async def login_to_indeed(browser) -> Any:
 
 	page = await browser.get(LOGIN_URL)
 	await human_sleep(Sleep.SHORT)
+
+	if await detect_cloudflare_challenge(page):
+		await wait_for_captcha_resolution(page, CAPTCHA_TIMEOUT_SECONDS)
 
 	logger.info("Looking for Continue with Google button...")
 	google_btn = await find_button_by_text(page, "Continue with Google")
@@ -409,6 +428,9 @@ async def run_single_search(
 
 		logger.info("[%s] Page %d", profile_key, current_page + 1)
 		await page.get(search_url)
+
+		if await detect_cloudflare_challenge(page):
+			await wait_for_captcha_resolution(page, CAPTCHA_TIMEOUT_SECONDS)
 
 		element = await wait_for_with_retry(page, Selector.JOB_LINK)
 		if element is None:
@@ -551,13 +573,13 @@ async def discover_ids() -> None:
 	except Exception as error:
 		logger.error("Critical Error: %s", error)
 	finally:
-		await asyncio.sleep(0.5)
+		await asyncio.sleep(1)
 		for tab in list(browser.tabs):
 			try:
 				await tab.close()
 			except Exception as e:
 				logger.warning("Failed to close tab: %s", e)
-		await asyncio.sleep(0.5)
+		await asyncio.sleep(1)
 		try:
 			browser.stop()
 		except Exception as e:
