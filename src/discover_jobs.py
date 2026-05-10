@@ -6,7 +6,6 @@ import random
 import re
 import urllib.parse
 from collections.abc import Callable
-from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -552,8 +551,17 @@ async def discover_ids() -> None:
 	except Exception as error:
 		logger.error("Critical Error: %s", error)
 	finally:
-		with suppress(Exception):
+		await asyncio.sleep(0.5)
+		for tab in list(browser.tabs):
+			try:
+				await tab.close()
+			except Exception as e:
+				logger.warning("Failed to close tab: %s", e)
+		await asyncio.sleep(0.5)
+		try:
 			browser.stop()
+		except Exception as e:
+			logger.warning("Failed to stop browser: %s", e)
 
 
 if __name__ == "__main__":
