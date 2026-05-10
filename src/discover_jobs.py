@@ -1,16 +1,25 @@
 import asyncio
 import json
+import logging
 import os
 import random
 import re
-import unicodedata
 import urllib.parse
+from collections.abc import Callable
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import nodriver
 from dotenv import load_dotenv
+
+
+logger = logging.getLogger("discover_jobs")
+handler = logging.StreamHandler()
+handler.setFormatter(logging.Formatter("[%(levelname)s] %(message)s"))
+logger.addHandler(handler)
+logger.setLevel(logging.INFO)
 
 
 load_dotenv()
@@ -22,8 +31,9 @@ LOGIN_PASSWORD = os.environ["LOGIN_PASSWORD"]
 LOGIN_URL = os.environ["LOGIN_URL"]
 
 PROFILES_FILE = Path(__file__).parent / "search_profiles.json"
+JOB_URL_DOMAIN = BASE_URL.split("://")[-1]
 
-DEFAULT_PROFILE = {
+DEFAULT_PROFILE: dict[str, Any] = {
 	"radius": 100,
 	"days_back": 14,
 	"sort": "date",
@@ -49,13 +59,17 @@ class Selector:
 	JOB_LINK = "a[data-jk]"
 
 
-async def human_sleep(config: tuple):
+async def human_sleep(config: tuple[float, float]) -> None:
 	min_sec, max_sec = config
 	duration = random.uniform(min_sec, max_sec)
 	await asyncio.sleep(duration)
 
 
-async def wait_for_with_retry(page, selector: str, timeout: int = TIMEOUT):
+async def wait_for_with_retry(
+	page,
+	selector: str,
+	timeout: int = TIMEOUT,
+) -> Any | None:
 	for attempt in range(MAX_WAIT_RETRIES):
 		try:
 			element = await page.wait_for(selector, timeout=timeout)
@@ -63,14 +77,20 @@ async def wait_for_with_retry(page, selector: str, timeout: int = TIMEOUT):
 			return element
 		except Exception as e:
 			if attempt < MAX_WAIT_RETRIES - 1:
-				print(
-					f"[WARN] Attempt {attempt + 1}/{MAX_WAIT_RETRIES} failed for '{selector}': {type(e).__name__}"
+				logger.warning(
+					"Attempt %d/%d failed for '%s': %s",
+					attempt + 1,
+					MAX_WAIT_RETRIES,
+					selector,
+					type(e).__name__,
 				)
-	print(f"[WARN] Selector '{selector}' not found after {MAX_WAIT_RETRIES} attempts")
+	logger.warning(
+		"Selector '%s' not found after %d attempts", selector, MAX_WAIT_RETRIES
+	)
 	return None
 
 
-async def find_button_by_text(page, text: str):
+async def find_button_by_text(page, text: str) -> Any | None:
 	all_buttons = await page.find_all("button")
 	for btn in all_buttons:
 		btn_text = btn.text.strip() if btn.text else ""
@@ -79,31 +99,26 @@ async def find_button_by_text(page, text: str):
 	return None
 
 
-async def wait_and_sleep(page, selector: str, timeout: int = 10):
-	return await wait_for_with_retry(page, selector, timeout=timeout)
+async def wait_and_sleep(page, selector: str) -> Any | None:
+	return await wait_for_with_retry(page, selector)
 
 
-async def wait_for_condition(condition_fn, timeout: int = 10):
-	start = asyncio.get_event_loop().time()
+async def wait_for_condition(
+	condition_fn: Callable[[], bool], timeout: int = 10
+) -> None:
+	loop = asyncio.get_running_loop()
+	start = loop.time()
 	while not condition_fn():
-		if asyncio.get_event_loop().time() - start > timeout:
+		if loop.time() - start > timeout:
 			raise TimeoutError("Condition not met")
 		await asyncio.sleep(0.5)
 	await human_sleep(Sleep.SHORT)
 
 
-def sanitize_for_filename(text: str) -> str:
-	normalized = unicodedata.normalize("NFKD", text)
-	ascii_text = normalized.encode("ascii", "ignore").decode("ascii")
-	return (
-		"".join(char for char in ascii_text if char.isalnum() or char in (" ", "-"))
-		.replace(" ", "-")
-		.lower()
-	)
-
-
-def build_search_params(search_profile: dict, page_number: int) -> dict:
-	params = {
+def build_search_params(
+	search_profile: dict[str, Any], page_number: int
+) -> dict[str, Any]:
+	params: dict[str, Any] = {
 		"q": search_profile["query"],
 		"l": search_profile["location"],
 	}
@@ -121,11 +136,15 @@ def build_search_params(search_profile: dict, page_number: int) -> dict:
 	if search_profile.get("results_per_page"):
 		params["limit"] = search_profile["results_per_page"]
 
-	params["start"] = page_number * search_profile["results_per_page"]
+	if page_number > 0:
+		params["start"] = page_number * search_profile["results_per_page"]
+
 	return params
 
 
-def create_job_entry(result: dict, page: int, profile_key: str) -> dict:
+def create_job_entry(
+	result: dict[str, Any], page: int, profile_key: str
+) -> dict[str, Any]:
 	return {
 		"jk": result.get("jobkey"),
 		"title": result.get("title"),
@@ -136,14 +155,14 @@ def create_job_entry(result: dict, page: int, profile_key: str) -> dict:
 		"job_type": result.get("jobTypes"),
 		"remote": result.get("remoteLocation"),
 		"easy_apply": result.get("indeedApplyEnabled"),
-		"url": f"https://www.indeed.com/viewjob?jk={result.get('jobkey')}",
+		"url": f"https://{JOB_URL_DOMAIN}/viewjob?jk={result.get('jobkey')}",
 		"snippet": result.get("snippet"),
 		"search_profile": profile_key,
 		"page": page,
 	}
 
 
-def get_output_file_path():
+def get_output_file_path() -> Path:
 	date_string = datetime.now().strftime("%d-%m-%Y")
 	filename = f"JOBS_AGGREGATE_{date_string}.json"
 
@@ -153,7 +172,7 @@ def get_output_file_path():
 	return output_dir / filename
 
 
-def extract_mosaic_jobs(html):
+def extract_mosaic_jobs(html: str) -> list[dict[str, Any]]:
 	pattern = (
 		r'window\.mosaic\.providerData\["mosaic-provider-jobcards"\]=(\{.*?\})\s*;'
 	)
@@ -161,7 +180,12 @@ def extract_mosaic_jobs(html):
 	if not match:
 		return []
 
-	data = json.loads(match.group(1))
+	try:
+		data = json.loads(match.group(1))
+	except json.JSONDecodeError:
+		logger.warning("Failed to parse mosaic job data as JSON")
+		return []
+
 	results = (
 		data.get("metaData", {})
 		.get("mosaicProviderJobCardsModel", {})
@@ -170,35 +194,34 @@ def extract_mosaic_jobs(html):
 	return results
 
 
-async def check_login_errors(page):
-	error_selectors = [
-		'[class*="error"]',
-		'[class*="Error"]',
-		'[data-testid="error"]',
-		'span:has-text("Incorrect")',
-		'span:has-text("Invalid")',
-		'span:has-text("locked")',
-	]
-	for selector in error_selectors:
-		try:
-			element = await page.find(selector, timeout=2)
-			if element:
-				text = await element.get_property("textContent")
-				if text:
-					return f"Login error detected: {text.value}"
-		except Exception as e:
-			print(f"[WARN] check_login_errors: {type(e).__name__}: {e}")
-			continue
-	return None
+def _build_output(
+	job_list: list[dict[str, Any]],
+	jobs_per_profile: dict[str, int],
+	duplicates_skipped: int,
+	run_started_at: str,
+) -> dict[str, Any]:
+	return {
+		"run_at": run_started_at,
+		"profiles": [{**DEFAULT_PROFILE, **p} for p in _loaded_profiles],
+		"stats": {
+			"total_unique_jobs": len(job_list),
+			"by_profile": jobs_per_profile,
+			"duplicates_skipped": duplicates_skipped,
+		},
+		"jobs": job_list,
+	}
 
 
-async def login_to_indeed(browser):
-	print("[LOGIN] Attempting to log in to Indeed via Google...")
+_loaded_profiles: list[dict[str, Any]] = []
+
+
+async def login_to_indeed(browser) -> Any:
+	logger.info("Attempting to log in to Indeed via Google...")
 
 	page = await browser.get(LOGIN_URL)
 	await human_sleep(Sleep.SHORT)
 
-	print("[LOGIN] Looking for Continue with Google button...")
+	logger.info("Looking for Continue with Google button...")
 	google_btn = await find_button_by_text(page, "Continue with Google")
 
 	if not google_btn:
@@ -211,16 +234,16 @@ async def login_to_indeed(browser):
 		raise RuntimeError("Google login tab not opened")
 
 	google_tab = browser.tabs[1]
-	print("[LOGIN] Switching to Google tab")
+	logger.info("Switching to Google tab")
 
-	print("[LOGIN] Looking for Google email input...")
-	email_input = await google_tab.wait_for(
-		Selector.GOOGLE_EMAIL_INPUT, timeout=TIMEOUT
-	)
+	logger.info("Looking for Google email input...")
+	email_input = await wait_for_with_retry(google_tab, Selector.GOOGLE_EMAIL_INPUT)
+	if email_input is None:
+		raise RuntimeError("Google email input not found")
 	await email_input.send_keys(LOGIN_EMAIL)
-	print("[LOGIN] Google email entered")
+	logger.info("Google email entered")
 
-	print("[LOGIN] Clicking Next...")
+	logger.info("Clicking Next...")
 	next_btn = await find_button_by_text(google_tab, "Next")
 	if not next_btn:
 		raise RuntimeError("Next button not found")
@@ -228,26 +251,28 @@ async def login_to_indeed(browser):
 	await next_btn.click()
 	password_input = await wait_and_sleep(google_tab, Selector.GOOGLE_PASSWORD_INPUT)
 
-	print("[LOGIN] Looking for Google password input...")
+	logger.info("Looking for Google password input...")
 	if password_input is None:
-		password_input = await google_tab.wait_for(
-			Selector.GOOGLE_PASSWORD_INPUT, timeout=TIMEOUT
+		password_input = await wait_for_with_retry(
+			google_tab, Selector.GOOGLE_PASSWORD_INPUT
 		)
+		if password_input is None:
+			raise RuntimeError("Google password input not found")
 	await password_input.send_keys(LOGIN_PASSWORD)
-	print("[LOGIN] Google password entered")
+	logger.info("Google password entered")
 
-	print("[LOGIN] Clicking Next to submit...")
+	logger.info("Clicking Next to submit...")
 	next_btn = await find_button_by_text(google_tab, "Next")
 	if not next_btn:
 		raise RuntimeError("Submit button not found")
 
 	await next_btn.click()
 
-	print("[LOGIN] Waiting for redirect to Indeed...")
+	logger.info("Waiting for redirect to Indeed...")
 	indeed_tab = browser.tabs[0]
 	await wait_for_condition(lambda: "/auth" not in indeed_tab.url.lower())
 
-	print("[LOGIN] Closing Google tab...")
+	logger.info("Closing Google tab...")
 	if len(browser.tabs) > 1:
 		await google_tab.close()
 
@@ -255,27 +280,28 @@ async def login_to_indeed(browser):
 		raise RuntimeError(
 			f"Login verification failed: Redirected away from Indeed to '{indeed_tab.url}'"
 		)
-	print(f"[OK] Login successful! Indeed tab confirmed at: {indeed_tab.url}")
+	logger.info("Login successful! Indeed tab confirmed at: %s", indeed_tab.url)
 	return indeed_tab
 
 
 async def run_single_search(
 	page,
-	search_profile: dict,
-	seen_job_keys: set,
-	job_list: list,
-	profile_stats: dict,
-) -> int:
+	search_profile: dict[str, Any],
+	seen_job_keys: set[str],
+	job_list: list[dict[str, Any]],
+	jobs_per_profile: dict[str, int],
+) -> tuple[int, int]:
 	profile_key = f"{search_profile['query']}:{search_profile['location']}"
 	max_pages = search_profile["max_pages"]
 	results_per_page = search_profile["results_per_page"]
 	new_jobs_count = 0
+	duplicates_on_page = 0
 
 	for current_page in range(max_pages):
 		search_params = build_search_params(search_profile, current_page)
 		search_url = f"{BASE_URL}/jobs?{urllib.parse.urlencode(search_params)}"
 
-		print(f"[LINK] [{profile_key}] Page {current_page + 1}")
+		logger.info("[%s] Page %d", profile_key, current_page + 1)
 		await page.get(search_url)
 
 		element = await wait_for_with_retry(page, Selector.JOB_LINK)
@@ -287,39 +313,67 @@ async def run_single_search(
 		job_results = extract_mosaic_jobs(html)
 
 		if not job_results:
-			print(f"[WARN] No mosaic data found on page {current_page + 1}")
+			logger.warning("No mosaic data found on page %d", current_page + 1)
 
-		print(
-			f"[INFO] [{profile_key}] {len(job_results)} jobs extracted from page {current_page + 1}"
+		logger.info(
+			"[%s] %d jobs extracted from page %d",
+			profile_key,
+			len(job_results),
+			current_page + 1,
 		)
 
 		page_new = 0
 		for result in job_results:
 			jk = result.get("jobkey")
-			if not jk or jk in seen_job_keys:
+			if not jk:
+				logger.debug(
+					"Skipping result with no jobkey on page %d", current_page + 1
+				)
+				continue
+			if jk in seen_job_keys:
+				duplicates_on_page += 1
 				continue
 			seen_job_keys.add(jk)
 			job_list.append(create_job_entry(result, current_page + 1, profile_key))
 			page_new += 1
 			new_jobs_count += 1
 
-		print(
-			f"[OK] [{profile_key}] {page_new} new jobs. Total unique: {len(job_list)}"
+		logger.info(
+			"[%s] %d new jobs. Total unique: %d",
+			profile_key,
+			page_new,
+			len(job_list),
 		)
 
 		if page_new < results_per_page:
-			print(f"[INFO] [{profile_key}] Last page reached")
+			logger.info("[%s] Last page reached", profile_key)
 			await human_sleep(Sleep.MEDIUM)
 			break
 
 		if current_page < max_pages - 1:
 			await wait_and_sleep(page, Selector.JOB_LINK)
 
-	profile_stats[profile_key] = new_jobs_count
-	return new_jobs_count
+	jobs_per_profile[profile_key] = new_jobs_count
+	return new_jobs_count, duplicates_on_page
 
 
-async def discover_ids():
+def _save_output(
+	output_file: Path,
+	job_list: list[dict[str, Any]],
+	jobs_per_profile: dict[str, int],
+	duplicates_skipped: int,
+	run_started_at: str,
+) -> None:
+	output = _build_output(
+		job_list, jobs_per_profile, duplicates_skipped, run_started_at
+	)
+	with output_file.open("w", encoding="utf-8") as f:
+		json.dump(output, f, indent=4, ensure_ascii=False)
+
+
+async def discover_ids() -> None:
+	global _loaded_profiles
+
 	profiles_file = PROFILES_FILE
 	if not profiles_file.exists():
 		raise FileNotFoundError(
@@ -328,12 +382,12 @@ async def discover_ids():
 		)
 
 	with profiles_file.open(encoding="utf-8") as f:
-		search_profiles = json.load(f)
+		_loaded_profiles = json.load(f)
 
-	if not search_profiles:
+	if not _loaded_profiles:
 		raise ValueError("search_profiles.json is empty.")
 
-	for idx, profile in enumerate(search_profiles):
+	for idx, profile in enumerate(_loaded_profiles):
 		if not profile.get("query"):
 			raise ValueError(f"Profile {idx}: 'query' is required")
 		if not profile.get("location"):
@@ -342,52 +396,53 @@ async def discover_ids():
 	output_file = get_output_file_path()
 	browser = await nodriver.start(headless=HEADLESS)
 
-	job_list = []
-	seen_job_keys = set()
-	profile_stats = {}
+	job_list: list[dict[str, Any]] = []
+	seen_job_keys: set[str] = set()
+	jobs_per_profile: dict[str, int] = {}
 	duplicates_skipped = 0
+	run_started_at = datetime.now().strftime("%d-%m-%Y_%H-%M")
 
 	try:
 		page = await login_to_indeed(browser)
 
-		for idx, user_profile in enumerate(search_profiles):
+		for idx, user_profile in enumerate(_loaded_profiles):
 			profile_key = f"{user_profile['query']}:{user_profile['location']}"
-			resolved_profile = {**DEFAULT_PROFILE, **user_profile}
-			print(f"\n[SEARCH] Profile {idx + 1}/{len(search_profiles)}: {profile_key}")
+			resolved_profile: dict[str, Any] = {**DEFAULT_PROFILE, **user_profile}
+			logger.info(
+				"Profile %d/%d: %s", idx + 1, len(_loaded_profiles), profile_key
+			)
 
 			try:
-				new = await run_single_search(
+				new_jobs, dupes = await run_single_search(
 					page,
 					resolved_profile,
 					seen_job_keys,
 					job_list,
-					profile_stats,
+					jobs_per_profile,
 				)
-				print(f"[DONE] [{profile_key}] {new} new jobs collected")
+				duplicates_skipped += dupes
+				logger.info("[%s] %d new jobs collected", profile_key, new_jobs)
 			except Exception as error:
-				print(f"[ERROR] [{profile_key}] Search failed: {error}")
+				logger.error("[%s] Search failed: %s", profile_key, error)
 				continue
 
-		output = {
-			"run_at": datetime.now().strftime("%d-%m-%Y_%H-%M"),
-			"profiles": [{**DEFAULT_PROFILE, **p} for p in search_profiles],
-			"stats": {
-				"total_unique_jobs": len(job_list),
-				"by_profile": profile_stats,
-				"duplicates_skipped": duplicates_skipped,
-			},
-			"jobs": job_list,
-		}
+			_save_output(
+				output_file,
+				job_list,
+				jobs_per_profile,
+				duplicates_skipped,
+				run_started_at,
+			)
+			logger.info("Incremental save: %d jobs", len(job_list))
 
-		with output_file.open("w", encoding="utf-8") as f:
-			json.dump(output, f, indent=4, ensure_ascii=False)
-
-		print(
-			f"\n[OK] All searches complete. {len(job_list)} unique jobs saved to {output_file}"
+		logger.info(
+			"All searches complete. %d unique jobs saved to %s",
+			len(job_list),
+			output_file,
 		)
 
 	except Exception as error:
-		print(f"[ERROR] Critical Error: {error}")
+		logger.error("Critical Error: %s", error)
 	finally:
 		with suppress(Exception):
 			browser.stop()
