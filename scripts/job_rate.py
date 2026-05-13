@@ -1,0 +1,154 @@
+import asyncio
+from pathlib import Path
+
+import nodriver
+
+from scripts.config import LLM_MODEL, RESUME_FILE
+from scripts.llm_client import rate
+from scripts.logger import get_logger, setup_logging
+from scripts.outputs import (
+	get_evaluation_output_file,
+	get_latest_description_file,
+	get_timestamp,
+	load_json_safe,
+	write_json,
+)
+
+
+logger = get_logger("rate_jobs")
+
+
+RESUME_ENCODING = "utf-8"
+
+
+def load_resume(resume_path: Path) -> str:
+	"""Read and return the resume text content."""
+	if not resume_path.exists():
+		raise FileNotFoundError(
+			f"Resume file not found at {resume_path.name}. "
+			"Create it with your resume content."
+		)
+	return resume_path.read_text(encoding=RESUME_ENCODING)
+
+
+def load_jobs(input_file: Path) -> list[dict]:
+	"""Load jobs from a description file, extracting already-rated ones."""
+	data = load_json_safe(input_file)
+	if not data:
+		raise ValueError(f"Could not load jobs from {input_file}")
+	jobs = data.get("jobs", [])
+	if not jobs:
+		raise ValueError("No jobs found in input file")
+	return jobs
+
+
+def build_output(
+	run_started_at: str,
+	resume_file: str,
+	input_file: Path,
+	model: str,
+	jobs: list[dict],
+	total: int,
+) -> dict:
+	return {
+		"run_at": run_started_at,
+		"resume_file": resume_file,
+		"input_file": input_file.name,
+		"model": model,
+		"total": total,
+		"results": jobs,
+	}
+
+
+async def main() -> None:
+	resume_path = RESUME_FILE
+	resume_text = load_resume(resume_path)
+	logger.info("Resume loaded from %s", resume_path.name)
+
+	input_file = get_latest_description_file()
+	if not input_file:
+		logger.error("No description file found. Run job_fetch.py first.")
+		return
+
+	logger.info("Using input file: %s", input_file.name)
+
+	jobs = load_jobs(input_file)
+	logger.info("Found %d jobs to rate", len(jobs))
+
+	run_started_at = get_timestamp()
+	output_file = get_evaluation_output_file()
+	logger.info("Output file: %s", output_file.name)
+
+	result_list: list[dict] = []
+	total = len(jobs)
+	completed = 0
+
+	try:
+		for idx, job in enumerate(jobs):
+			title = job.get("title", "?")
+			existing_evaluation = job.get("evaluation")
+
+			if existing_evaluation is not None:
+				logger.info(
+					"[%s] Already rated, skipping",
+					title,
+				)
+				result_list.append(job)
+				continue
+
+			logger.info("[Job %d/%d] %s", idx + 1, total, title)
+
+			job_description = job.get("job_description") or ""
+			location = job.get("location")
+			remote = job.get("remote")
+
+			try:
+				evaluation = await asyncio.to_thread(
+					rate,
+					resume_text,
+					title,
+					location,
+					remote,
+					job_description,
+					LLM_MODEL,
+				)
+			except Exception as e:
+				logger.error("[%s] Evaluation failed: %s", title, e)
+				result = {
+					**job,
+					"evaluation": None,
+					"evaluation_error": str(e),
+				}
+				result_list.append(result)
+				continue
+
+			logger.info("[%s] %s", title, evaluation[:200])
+
+			result = {**job, "evaluation": evaluation}
+			result_list.append(result)
+			completed += 1
+
+			output_data = build_output(
+				run_started_at,
+				resume_path.name,
+				input_file,
+				LLM_MODEL,
+				result_list,
+				total,
+			)
+			write_json(output_file, output_data)
+
+		logger.info(
+			"Done. %d/%d jobs rated. Saved to %s",
+			completed,
+			total,
+			output_file.name,
+		)
+
+	except Exception as error:
+		logger.error("Critical error: %s", error)
+
+
+if __name__ == "__main__":
+	setup_logging()
+	nodriver.loop().run_until_complete(main())

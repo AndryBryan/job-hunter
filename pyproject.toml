@@ -1,3 +1,21 @@
+[project]
+name = "job-hunter"
+version = "0.1.0"
+description = "Job-hunter automation for Indeed.com"
+requires-python = ">=3.13"
+dependencies = [
+    "litellm",
+    "nodriver",
+    "pyautogui",
+    "python-dotenv",
+]
+
+[project.scripts]
+job-search = "scripts.cli:search"
+job-fetch = "scripts.cli:fetch"
+job-rate = "scripts.cli:rate"
+job-run = "scripts.cli:run_all"
+
 [tool.ruff]
 target-version = "py313"
 
@@ -16,7 +34,7 @@ ignore = [
 
 # --- 2. Plugin Specifics ---
 [tool.ruff.lint.isort]
-known-first-party = ["agents"]
+known-first-party = ["scripts"]
 combine-as-imports = true
 lines-after-imports = 2
 
