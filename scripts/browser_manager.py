@@ -2,12 +2,13 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
 
 import nodriver
 
+from scripts.auth import check_logged_in, login_to_indeed
 from scripts.browser_utils import cleanup_browser, ensure_page_cleared, human_sleep
-from scripts.config import HEADLESS, Sleep
+from scripts.captcha_handler import _apply_stealth_patches
+from scripts.config import CHECK_LOGIN, HEADLESS, Sleep
 from scripts.logger import get_logger
 
 
@@ -23,61 +24,36 @@ async def start_browser() -> nodriver.Browser:
 	"""Start a browser instance with profile directory."""
 	profile_dir = get_browser_profile_dir()
 	profile_dir.mkdir(parents=True, exist_ok=True)
-	return await nodriver.start(headless=HEADLESS, user_data_dir=str(profile_dir))
-
-
-async def ensure_logged_in(browser: nodriver.Browser, base_url: str) -> Any:
-	"""Ensure user is logged in, performing login if needed.
-
-	Args:
-		browser: The nodriver browser instance.
-		base_url: The base URL of Indeed.
-
-	Returns:
-		A logged-in page instance.
-	"""
-	from scripts.auth import check_logged_in, login_to_indeed
-
-	if await check_logged_in(browser, base_url):
-		logger.info("Already logged in, using existing session")
-		return await browser.get(base_url)
-
-	logger.info("Not logged in, performing login")
-	return await login_to_indeed(browser)
+	return await nodriver.start(
+		headless=HEADLESS,
+		user_data_dir=str(profile_dir),
+		browser_args=["--enable-features=IsolateOrigins,site-per-process"],
+	)
 
 
 @asynccontextmanager
 async def browser_session(base_url: str):
-	"""Context manager for browser lifecycle with login.
+	"""
+	Context manager for browser lifecycle with stealth patches and login.
 
-	Yields:
-		Tuple of (browser, page) where page is logged in.
-
-	Usage:
-		async with browser_session(base_url) as (browser, page):
-			await page.get(url)
+	Creates a page with stealth patches active before any Indeed navigation.
+	Every page.get() call on the yielded page is patched.
 	"""
 	browser = await start_browser()
 	try:
-		page = await ensure_logged_in(browser, base_url)
-		yield browser, page
+		page = await browser.get("about:blank")
+		await _apply_stealth_patches(page)
+
+		is_logged_in = False
+		if CHECK_LOGIN:
+			is_logged_in = await check_logged_in(page, base_url)
+			if not is_logged_in:
+				page = await login_to_indeed(browser, page)
+		else:
+			await page.get(base_url)
+			await human_sleep(Sleep.SHORT)
+			await ensure_page_cleared(page)
+
+		yield browser, page, is_logged_in
 	finally:
 		await cleanup_browser(browser)
-
-
-async def new_page(browser: nodriver.Browser, url: str) -> Any:
-	"""Navigate to a URL and handle captcha if present.
-
-	Args:
-		browser: The nodriver browser instance.
-		url: The URL to navigate to.
-
-	Returns:
-		The page after navigation.
-	"""
-	page = await browser.get(url)
-	await human_sleep(Sleep.SHORT)
-
-	await ensure_page_cleared(page)
-
-	return page

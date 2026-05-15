@@ -30,8 +30,16 @@ def rate() -> None:
 	nodriver.loop().run_until_complete(main())
 
 
+def report() -> None:
+	setup_logging()
+	from scripts.report import main
+
+	main()
+
+
 def run_all() -> None:
 	setup_logging()
 	search()
 	fetch()
 	rate()
+	report()

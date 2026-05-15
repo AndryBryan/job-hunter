@@ -4,7 +4,7 @@ import nodriver
 
 from scripts.browser_manager import browser_session
 from scripts.browser_utils import ensure_page_cleared, human_sleep
-from scripts.config import BASE_URL, RETRY_MAX_ATTEMPTS, Sleep
+from scripts.config import INDEED_BASE_URL, RETRY_MAX_ATTEMPTS, Sleep
 from scripts.json_extractor import extract_job_details
 from scripts.logger import get_logger, setup_logging
 from scripts.outputs import (
@@ -30,7 +30,7 @@ async def _scrape_job_attempt(
 
 	await human_sleep(Sleep.SHORT)
 
-	html_eval = await page.rate("document.documentElement.outerHTML")
+	html_eval = await page.evaluate("document.documentElement.outerHTML")
 	html_content = html_eval if isinstance(html_eval, str) else ""
 
 	detail_data = extract_job_details(html_content)
@@ -127,7 +127,7 @@ async def main():
 	total_processed = 0
 
 	try:
-		async with browser_session(BASE_URL) as (_, page):
+		async with browser_session(INDEED_BASE_URL) as (_, page, _):
 			for idx, job in enumerate(aggregate_jobs):
 				jk = job.get("jk")
 

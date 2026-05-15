@@ -59,9 +59,18 @@ def get_latest_description_file() -> Path | None:
 
 
 def get_evaluation_output_file() -> Path:
-	"""Get the output file path for rated jobs."""
+	"""Get the output JSON file path for rated jobs."""
 	output_dir = get_output_dir()
 	return output_dir / f"JOB_EVALUATION_{get_date_string()}.json"
+
+
+def get_latest_evaluation_file() -> Path | None:
+	"""Get the most recent evaluation JSON file."""
+	output_dir = get_output_dir()
+	if not output_dir.exists():
+		return None
+	files = sorted(output_dir.glob("JOB_EVALUATION_*.json"), reverse=True)
+	return files[0] if files else None
 
 
 def load_existing_details() -> dict[str, dict[str, Any]]:
@@ -115,27 +124,41 @@ def save_output(
 
 def get_timestamp() -> str:
 	"""Get current datetime formatted for JSON timestamps."""
-	return datetime.now().strftime("%Y-%m-%dT%H-%M-%SZ")
+	return datetime.now().strftime("%d-%m-%Y")
 
 
 def build_search_output(
 	run_started_at: str,
-	profiles: list[dict[str, Any]],
 	job_list: list[dict[str, Any]],
-	jobs_per_profile: dict[str, int],
 	duplicates_skipped: int,
-	default_profile: dict[str, Any],
+	blacklisted_titles_removed: int = 0,
+	failed_searches: list[dict[str, str]] | None = None,
+	query_all_jks: dict[str, set[str]] | None = None,
 ) -> dict[str, Any]:
 	"""Build the output structure for job search results."""
+	stats: dict[str, Any] = {
+		"total_unique_jobs": len(job_list),
+		"duplicates_skipped": duplicates_skipped,
+	}
+	if blacklisted_titles_removed:
+		stats["blacklisted_titles_removed"] = blacklisted_titles_removed
+	if failed_searches:
+		stats["failed_searches"] = failed_searches
+
+	queries: dict[str, list[str]] = {
+		query: sorted(jks) for query, jks in (query_all_jks or {}).items()
+	}
+
+	cleaned_jobs = []
+	for job in job_list:
+		cleaned = {k: v for k, v in job.items() if k not in ("job_type", "remote")}
+		cleaned_jobs.append(cleaned)
+
 	return {
 		"run_at": run_started_at,
-		"profiles": [{**default_profile, **p} for p in profiles],
-		"stats": {
-			"total_unique_jobs": len(job_list),
-			"by_profile": jobs_per_profile,
-			"duplicates_skipped": duplicates_skipped,
-		},
-		"jobs": job_list,
+		"stats": stats,
+		"jobs": cleaned_jobs,
+		"queries": queries,
 	}
 
 

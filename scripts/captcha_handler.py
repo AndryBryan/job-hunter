@@ -2,8 +2,9 @@ import asyncio
 import random
 import time
 
-from scripts.config import CAPTCHA_TIMEOUT_SECONDS, Sleep
-from scripts.human_interaction import human_click
+import nodriver.cdp as cdp
+
+from scripts.config import Sleep
 from scripts.logger import get_logger
 
 
@@ -18,9 +19,13 @@ CLOUDFLARE_JS_CHECK = """
 """
 
 
+def _raw_cdp_command(method: str, params: dict):
+	yield {"method": method, "params": params}
+
+
 async def detect_cloudflare_challenge(page) -> bool:
 	try:
-		result = await page.rate(CLOUDFLARE_JS_CHECK)
+		result = await page.evaluate(CLOUDFLARE_JS_CHECK)
 		if result:
 			logger.debug("Captcha detected")
 		else:
@@ -31,62 +36,168 @@ async def detect_cloudflare_challenge(page) -> bool:
 		return False
 
 
-async def auto_solve_turnstile_with_pyautogui(page) -> bool:
-	"""Attempt to auto-solve a Cloudflare Turnstile checkbox using PyAutoGUI.
-
-	Locates the Turnstile iframe in the page DOM, translates its position to
-	screen coordinates, and performs a human-like click on the checkbox region.
-	Makes exactly one attempt. The caller should fall back to manual resolution
-	if this returns False.
-	"""
-	logger.info("Attempting auto-solve with PyAutoGUI...")
+async def _find_turnstile_iframe(page) -> dict | None:
 	try:
-		start = time.time()
-		rects = None
+		doc = await page.send(cdp.dom.get_document(depth=-1, pierce=True))
+	except Exception:
+		logger.debug("CDP getDocument failed")
+		return None
 
-		while time.time() - start < CAPTCHA_TIMEOUT_SECONDS:
-			rects = await page.rate(
-				"""
-                (() => {
-                    const selectors = [
-                        "iframe[src*='cloudflare']",
-                        "iframe[src*='turnstile']",
-                    ];
-                    for (const sel of selectors) {
-                        const el = document.querySelector(sel);
-                        if (!el) continue;
-                        const r = el.getBoundingClientRect();
-                        if (r.width === 0 || r.height === 0) continue;
-                        return { top: r.top, left: r.left, width: r.width, height: r.height };
-                    }
-                    return null;
-                })()
-                """
+	def _search(node):
+		if node.node_name == "IFRAME" and node.attributes:
+			attrs = dict(zip(node.attributes[::2], node.attributes[1::2], strict=True))
+			if "turnstile" in attrs.get("src", ""):
+				return node
+		for sr in node.shadow_roots or []:
+			result = _search(sr)
+			if result:
+				return result
+		for child in node.children or []:
+			result = _search(child)
+			if result:
+				return result
+		return None
+
+	iframe = _search(doc)
+	if not iframe:
+		logger.debug("Turnstile iframe not found via CDP")
+		return None
+
+	try:
+		box = await page.send(cdp.dom.get_box_model(node_id=iframe.node_id))
+	except Exception:
+		logger.debug("Failed to get box model for iframe")
+		return None
+
+	content = list(box.content)
+	return {
+		"left": content[0],
+		"top": content[1],
+		"width": content[2] - content[0],
+		"height": content[5] - content[1],
+	}
+
+
+async def _apply_stealth_patches(page) -> None:
+	"""Register stealth patches on all future documents in this page.
+
+	Must be called BEFORE navigating to the target URL so the patches fire
+	on the first document load.
+	"""
+	try:
+		await page.send(
+			cdp.page.add_script_to_evaluate_on_new_document(
+				source="Object.defineProperty(navigator, 'webdriver', { get: () => undefined });"
 			)
+		)
+		logger.debug("Stealth patches registered")
+	except Exception as e:
+		logger.debug("Failed to register stealth patches: %s", e)
 
-			if rects:
-				break
-			await asyncio.sleep(Sleep.POLL)
 
-		if not rects:
-			logger.warning(
-				"Turnstile iframe did not load within %ds", CAPTCHA_TIMEOUT_SECONDS
-			)
+async def _cdp_click_with_screen(page, x: float, y: float):
+	"""Dispatch a CDP mouse click with realistic screenX/screenY coordinates.
+
+	Chrome's Input.dispatchMouseEvent defaults screenX/screenY to viewport
+	coordinates (x/y), which Turnstile detects as anomalous. This reads the
+	actual window position and chrome height, then sends explicit screen
+	coordinates matching a real physical mouse.
+	"""
+	scr_x, _ = await page.send(
+		cdp.runtime.evaluate("window.screenX", return_by_value=True)
+	)
+	scr_y, _ = await page.send(
+		cdp.runtime.evaluate("window.screenY", return_by_value=True)
+	)
+	inner_h, _ = await page.send(
+		cdp.runtime.evaluate("window.innerHeight", return_by_value=True)
+	)
+	outer_h, _ = await page.send(
+		cdp.runtime.evaluate("window.outerHeight", return_by_value=True)
+	)
+	chrome_height = int(outer_h.value) - int(inner_h.value)
+	screen_x = x + int(scr_x.value)
+	screen_y = y + int(scr_y.value) + chrome_height
+
+	if screen_y < 200:
+		screen_y = y + 200
+
+	logger.info(
+		"Click at viewport (%.0f, %.0f) → screen (%.0f, %.0f)",
+		x,
+		y,
+		screen_x,
+		screen_y,
+	)
+
+	await page.send(
+		_raw_cdp_command(
+			"Input.dispatchMouseEvent",
+			{
+				"type": "mouseMoved",
+				"x": x - 50,
+				"y": y - 20,
+			},
+		)
+	)
+	await asyncio.sleep(random.uniform(0.05, 0.12))
+
+	await page.send(
+		_raw_cdp_command(
+			"Input.dispatchMouseEvent",
+			{
+				"type": "mousePressed",
+				"x": x,
+				"y": y,
+				"button": "left",
+				"buttons": 1,
+				"clickCount": 1,
+				"screenX": screen_x,
+				"screenY": screen_y,
+			},
+		)
+	)
+	await asyncio.sleep(random.uniform(0.02, 0.05))
+
+	await page.send(
+		_raw_cdp_command(
+			"Input.dispatchMouseEvent",
+			{
+				"type": "mouseReleased",
+				"x": x,
+				"y": y,
+				"button": "left",
+				"buttons": 1,
+				"clickCount": 1,
+				"screenX": screen_x,
+				"screenY": screen_y,
+			},
+		)
+	)
+
+
+async def auto_solve_turnstile(page) -> bool:
+	"""Attempt to auto-solve a Cloudflare Turnstile checkbox via CDP.
+
+	Locates the Turnstile iframe in the DOM using CDP piercing, then clicks
+	the checkbox region with realistic screen coordinates.
+
+	Returns True if the challenge was resolved, False otherwise.
+	"""
+	logger.info("Attempting CDP auto-solve...")
+	try:
+		rect = await _find_turnstile_iframe(page)
+
+		if not rect:
+			logger.warning("Turnstile iframe not found")
 			return False
 
-		win_pos = await page.rate("({ sx: window.screenX, sy: window.screenY })")
+		click_x = rect["left"] + 40
+		click_y = rect["top"] + rect["height"] * 0.5
 
-		target_x = (
-			win_pos["sx"] + rects["left"] + rects["width"] * random.uniform(0.15, 0.35)
-		)
-		target_y = (
-			win_pos["sy"] + rects["top"] + rects["height"] * random.uniform(0.40, 0.60)
-		)
+		logger.info("Clicking Turnstile at viewport (%.0f, %.0f)", click_x, click_y)
 
-		logger.info(
-			"Clicking Turnstile at screen coords (%.0f, %.0f)", target_x, target_y
-		)
-		human_click(int(target_x), int(target_y))
+		await _cdp_click_with_screen(page, click_x, click_y)
 
 		await asyncio.sleep(random.uniform(*Sleep.MEDIUM))
 

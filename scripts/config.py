@@ -6,7 +6,6 @@ anywhere to get full access to env vars, selectors, timing, and search defaults.
 
 import os
 from pathlib import Path
-from typing import Any
 
 from dotenv import load_dotenv
 
@@ -35,18 +34,26 @@ def _validate_api_key() -> None:
 
 # ─── Environment ──────────────────────────────────────────────────────────────
 
-HEADLESS: bool = _require("HEADLESS").lower() == "true"
-BASE_URL: str = _require("BASE_URL")
-LOGIN_EMAIL: str = _require("LOGIN_EMAIL")
-LOGIN_PASSWORD: str = _require("LOGIN_PASSWORD")
-LOGIN_URL: str = _require("LOGIN_URL")
-LOG_LEVEL: str = _require("LOG_LEVEL")
+HEADLESS: bool = False
+LOG_LEVEL: str = "DEBUG"
+INDEED_BASE_URL: str = "https://br.indeed.com"
+INDEED_LOGIN_URL: str = "https://secure.indeed.com/auth"
+
+CHECK_LOGIN: bool = os.environ.get("CHECK_LOGIN", "true").strip().lower() == "true"
+
+if CHECK_LOGIN:
+	LOGIN_EMAIL: str = _require("LOGIN_EMAIL")
+	LOGIN_PASSWORD: str = _require("LOGIN_PASSWORD")
+else:
+	LOGIN_EMAIL: str = ""
+	LOGIN_PASSWORD: str = ""
+
 LLM_MODEL: str = _require("LLM_MODEL")
 
 # ─── LLM ──────────────────────────────────────────────────────────────────────
 
 _validate_api_key()
-LLM_RETRY_ATTEMPTS: int = 2
+LLM_RETRY_ATTEMPTS: int = 4
 
 
 # ─── Paths ─────────────────────────────────────────────────────────────────────
@@ -56,9 +63,9 @@ RESUME_FILE: Path = Path(__file__).parent.parent / "input" / "resume.txt"
 
 # ─── Timing ───────────────────────────────────────────────────────────────────
 
-TIMEOUT: int = 20
-MAX_WAIT_RETRIES: int = 3
-CAPTCHA_TIMEOUT_SECONDS: int = 60
+BROWSER_RETRY_TIMEOUT: int = 3
+BROWSER_MAX_RETRIES: int = 3
+CAPTCHA_TIMEOUT: int = 60
 
 RETRY_MAX_ATTEMPTS: int = 3
 RETRY_BASE_DELAY: float = 10.0
@@ -68,10 +75,10 @@ RETRY_MAX_DELAY: float = 60.0
 class Sleep:
 	"""Sleep duration ranges for human-like delays (in seconds)."""
 
-	SHORT = (5, 7)
+	SHORT = (4, 6)
 	MEDIUM = (7, 10)
 	LONG = (10, 15)
-	MICRO = (0.1, 0.25)
+	MICRO = (0.2, 0.6)
 	POLL = 1
 
 
@@ -82,6 +89,7 @@ class Selector:
 	"""CSS selectors used throughout the application."""
 
 	JOB_LINK = "a[data-jk]"
+	NO_RESULTS = ".jobsearch-NoResult-messageContainer"
 
 
 # ─── Auth selectors ───────────────────────────────────────────────────────────
@@ -113,28 +121,48 @@ class IndeedURL:
 
 # ─── Search configuration ─────────────────────────────────────────────────────
 
-DEFAULT_PROFILE: dict[str, Any] = {
-	"radius": 100,
-	"days_back": 14,
-	"sort": "date",
-	"max_pages": 100,
-	"job_type": None,
-	"site_type": "all",
-	"results_per_page": 50,
-}
+MAX_PAGES: int = 100
 
 SORT_OPTIONS = {"relevance", "date"}
-SITE_TYPE_OPTIONS = {"all", "jobsite", "employer"}
-JOB_TYPE_OPTIONS = {
-	"efetivo",
-	"temporario",
-	"freelancer",
-	"estagio",
-	"trainee",
-	"meio_periodo",
-	"tempo_integral",
-	"autonomo",
-	"voluntario",
-	"aprendiz",
-	"comissionado",
-}
+
+# Post-search filtering — applied after scraping, before saving.
+# Empty list means no filtering. Values are case-insensitive.
+WHITELISTED_JOB_TYPES: list[str] = ["", "Efetivo/CLT", "Tempo Integral"]
+BLACKLISTED_TITLE_WORDS: list[str] = [
+	"estágio",
+	"estagiário",
+	"jovem",
+	"pcd",
+	"deficiência",
+	"exclusivo",
+	"pleno",
+	"pl",
+	"sênior",
+	"senior",
+	"sr",
+	"especialista",
+	"técnico",
+	"operador",
+	"ajudante",
+	"encarregado",
+	"cozinha",
+	"cozinheiro",
+	"pizzaiolo",
+	"confeiteiro",
+	"vendedor",
+	"supervisor",
+	"inspetor",
+	"monitor",
+	"gestor",
+	"gerente",
+	"coordenador",
+	"chefe",
+	"líder",
+	"lider",
+	"marketing",
+	"farmácia",
+	"nutrição",
+	"civil",
+	"mecânico",
+	"mecânica",
+]

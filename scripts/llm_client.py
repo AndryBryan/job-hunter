@@ -1,7 +1,5 @@
-"""LLM client for job candidate evaluation using litellm."""
+"""LLM client for job candidate rating using litellm."""
 
-import contextlib
-import io
 import random
 import re
 import time
@@ -21,6 +19,8 @@ from scripts.logger import get_logger
 from scripts.utils import get_retry_delay
 
 
+litellm.suppress_debug_info = True
+
 logger = get_logger("llm_client")
 
 
@@ -29,9 +29,9 @@ class APIError(RuntimeError):
 
 
 SYSTEM_PROMPT = """You are an HR recruiter evaluating a candidate for a job opening. Given the candidate's resume and the job details below, provide:
-1. Whether you would select this candidate for the next hiring stage (Yes/No)
-1. A fit rating from 0 to 10
-2. A brief explanation justifying the answers."""
+Whether you would select this candidate to interview (Yes/No);
+A fit rating from 0 to 10;
+A brief justification for the answers, with Pros and Cons. Keep it very brief and objective, don't exceed one paragraph."""
 
 logger.debug("System prompt: %s", SYSTEM_PROMPT)
 
@@ -68,26 +68,26 @@ def _call_llm(
 	kwargs: dict[str, Any] = {
 		"model": model,
 		"messages": messages,
+		"timeout": 60,
 	}
 
-	with contextlib.redirect_stderr(io.StringIO()):
-		try:
-			response = litellm.completion(**kwargs)
-			assert isinstance(response, ModelResponse)
-		except AuthenticationError as e:
-			raise RuntimeError(
-				f"Authentication failed for model '{model}'. "
-				"Check your API key is set correctly in the corresponding env var."
-			) from e
-		except (InternalServerError, RateLimitError, ServiceUnavailableError) as e:
-			code = e.status_code
-			msg = e.message
-			match = re.search(r'"message"\s*:\s*"([^"]+)"', str(e))
-			if match:
-				msg = match.group(1)
-			raise APIError(f"Code {code} — {msg}") from e
-		except Exception as e:
-			raise APIError(f"LLM API error: {e}") from e
+	try:
+		response = litellm.completion(**kwargs)
+		assert isinstance(response, ModelResponse)
+	except AuthenticationError as e:
+		raise RuntimeError(
+			f"Authentication failed for model '{model}'. "
+			"Check your API key is set correctly in the corresponding env var."
+		) from e
+	except (InternalServerError, RateLimitError, ServiceUnavailableError) as e:
+		code = e.status_code
+		msg = e.message
+		match = re.search(r'"message"\s*:\s*"([^"]+)"', str(e))
+		if match:
+			msg = match.group(1)
+		raise APIError(f"Code {code} — {msg}") from e
+	except Exception as e:
+		raise APIError(f"LLM API error: {e}") from e
 
 	raw_content = response.choices[0].message.content
 

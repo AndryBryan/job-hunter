@@ -4,14 +4,14 @@ from collections.abc import Callable
 from typing import Any
 
 from scripts.captcha_handler import (
-	auto_solve_turnstile_with_pyautogui,
+	auto_solve_turnstile,
 	detect_cloudflare_challenge,
 	wait_for_captcha_resolution,
 )
 from scripts.config import (
-	CAPTCHA_TIMEOUT_SECONDS,
-	MAX_WAIT_RETRIES,
-	TIMEOUT,
+	BROWSER_MAX_RETRIES,
+	BROWSER_RETRY_TIMEOUT,
+	CAPTCHA_TIMEOUT,
 	Sleep,
 )
 from scripts.logger import get_logger
@@ -27,23 +27,37 @@ async def human_sleep(config: tuple[float, float]) -> None:
 
 
 async def wait_for_with_retry(
-	page, selector: str, timeout: int = TIMEOUT
+	page, selector: str, timeout: int = BROWSER_RETRY_TIMEOUT
 ) -> Any | None:
-	for attempt in range(MAX_WAIT_RETRIES):
+	await human_sleep(Sleep.SHORT)
+
+	for attempt in range(BROWSER_MAX_RETRIES):
 		try:
 			element = await page.wait_for(selector, timeout=timeout)
-			await human_sleep(Sleep.SHORT)
 			return element
-		except Exception:
-			if attempt < MAX_WAIT_RETRIES - 1:
+		except TimeoutError:
+			if attempt < BROWSER_MAX_RETRIES - 1:
 				logger.warning(
-					"Attempt %d/%d failed for '%s'",
+					"Attempt %d/%d failed for '%s' — timed out after %ds",
 					attempt + 1,
-					MAX_WAIT_RETRIES,
+					BROWSER_MAX_RETRIES,
+					selector,
+					timeout,
+				)
+		except Exception:
+			if attempt < BROWSER_MAX_RETRIES - 1:
+				logger.warning(
+					"Attempt %d/%d failed for '%s' — CDP protocol error (DOM in flux, retrying)",
+					attempt + 1,
+					BROWSER_MAX_RETRIES,
 					selector,
 				)
+
+		if attempt < BROWSER_MAX_RETRIES - 1:
+			await asyncio.sleep(Sleep.POLL)
+
 	logger.warning(
-		"Selector '%s' not found after %d attempts", selector, MAX_WAIT_RETRIES
+		"Selector '%s' not found after %d attempts", selector, BROWSER_MAX_RETRIES
 	)
 	return None
 
@@ -83,23 +97,18 @@ async def cleanup_browser(browser) -> None:
 		logger.debug("Failed to stop browser: %e", e)
 
 
-async def ensure_page_cleared(page, timeout: int = CAPTCHA_TIMEOUT_SECONDS) -> bool:
-	"""Ensure page is free of Cloudflare challenges.
+async def ensure_page_cleared(page, timeout: int = CAPTCHA_TIMEOUT) -> bool:
+	"""
+	Ensure page is free of Cloudflare challenges.
 
-	Attempts automatic PyAutoGUI solving first (one try), then falls back to
-	waiting for manual resolution.
-
-	Args:
-		page: The page to check.
-		timeout: Maximum seconds to wait for manual captcha resolution.
-
-	Returns:
-		True if captcha was detected and resolved, False if no captcha was present.
+	Attempts automatic CDP solving first, then falls back to waiting for
+	manual resolution.
 	"""
 	if await detect_cloudflare_challenge(page):
-		logger.debug("Cloudflare challenge detected, attempting auto-solve")
-		if not await auto_solve_turnstile_with_pyautogui(page):
-			logger.debug("Auto-solve failed, waiting for manual resolution")
-			await wait_for_captcha_resolution(page, timeout)
+		logger.debug("Cloudflare challenge detected, attempting auto-solve...")
+		if await auto_solve_turnstile(page):
+			return True
+		logger.debug("Auto-solve failed, waiting for manual resolution")
+		await wait_for_captcha_resolution(page, timeout)
 		return True
 	return False

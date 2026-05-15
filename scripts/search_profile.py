@@ -2,12 +2,7 @@
 
 from typing import Any
 
-from scripts.config import (
-	DEFAULT_PROFILE,
-	JOB_TYPE_OPTIONS,
-	SITE_TYPE_OPTIONS,
-	SORT_OPTIONS,
-)
+from scripts.config import SORT_OPTIONS
 
 
 def convert_to_int(value: Any, field_name: str, profile_idx: int) -> int | None:
@@ -60,7 +55,7 @@ def validate_enum(
 
 def build_profile_key(profile: dict[str, Any]) -> str:
 	"""Build a unique key from a search profile."""
-	return f"{profile['query']}:{profile['location']}"
+	return f"{profile['query']} ({profile['location']})"
 
 
 def validate_profile(profile: dict[str, Any], idx: int) -> dict[str, Any]:
@@ -92,20 +87,16 @@ def validate_profile(profile: dict[str, Any], idx: int) -> dict[str, Any]:
 		"location": profile["location"].strip(),
 	}
 
-	if "radius" in profile:
-		radius = convert_to_int(profile["radius"], "radius", idx)
-		validate_int_range(radius, "radius", idx, min_val=0)
-		result["radius"] = radius
+	if "radius" not in profile:
+		raise ValueError(f"Profile {idx}: 'radius' is required.")
+	radius = convert_to_int(profile["radius"], "radius", idx)
+	validate_int_range(radius, "radius", idx, min_val=0)
+	result["radius"] = radius
 
 	if "days_back" in profile:
 		days_back = convert_to_int(profile["days_back"], "days_back", idx)
 		validate_int_range(days_back, "days_back", idx, min_val=0)
 		result["days_back"] = days_back
-
-	if "max_pages" in profile:
-		max_pages = convert_to_int(profile["max_pages"], "max_pages", idx)
-		validate_int_range(max_pages, "max_pages", idx, min_val=1)
-		result["max_pages"] = max_pages
 
 	if "results_per_page" in profile:
 		results_per_page = convert_to_int(
@@ -119,17 +110,31 @@ def validate_profile(profile: dict[str, Any], idx: int) -> dict[str, Any]:
 		validate_enum(sort, "sort", idx, SORT_OPTIONS)
 		result["sort"] = sort
 
-	if "site_type" in profile:
-		site_type = profile["site_type"]
-		validate_enum(site_type, "site_type", idx, SITE_TYPE_OPTIONS)
-		result["site_type"] = site_type
-
-	if "job_type" in profile:
-		job_type = profile["job_type"]
-		validate_enum(job_type, "job_type", idx, JOB_TYPE_OPTIONS)
-		result["job_type"] = job_type
-
 	return result
+
+
+_DEFAULT_MARKER = "_defaults"
+
+
+def extract_defaults(
+	profiles: list[dict[str, Any]],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+	"""Extract the _defaults entry from the profile list.
+
+	Args:
+		profiles: Raw profile list from JSON.
+
+	Returns:
+		Tuple of (defaults_dict, list of actual search profiles).
+	"""
+	defaults: dict[str, Any] = {}
+	remaining: list[dict[str, Any]] = []
+	for profile in profiles:
+		if _DEFAULT_MARKER in profile:
+			defaults = profile[_DEFAULT_MARKER]
+		else:
+			remaining.append(profile)
+	return defaults, remaining
 
 
 def validate_profiles(profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -147,10 +152,30 @@ def validate_profiles(profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
 	if not profiles:
 		raise ValueError("search_profiles.json is empty.")
 
+	defaults, profile_list = extract_defaults(profiles)
+
+	if not profile_list:
+		raise ValueError(
+			"search_profiles.json has no search profiles (only _defaults)."
+		)
+
 	validated = []
-	for idx, profile in enumerate(profiles):
-		normalized = validate_profile(profile, idx)
-		with_defaults = {**DEFAULT_PROFILE, **normalized}
-		validated.append(with_defaults)
+	for idx, profile in enumerate(profile_list):
+		merged = {**defaults, **profile}
+		locations = merged["location"]
+		if isinstance(locations, str):
+			locations = [locations]
+		if not isinstance(locations, list) or not locations:
+			raise ValueError(
+				f"Profile {idx}: 'location' must be a non-empty string or list of strings."
+			)
+		for loc in locations:
+			if not isinstance(loc, str) or not loc.strip():
+				raise ValueError(
+					f"Profile {idx}: each location must be a non-empty string, got {loc!r}"
+				)
+			loc_profile = {**merged, "location": loc.strip()}
+			normalized = validate_profile(loc_profile, idx)
+			validated.append(normalized)
 
 	return validated

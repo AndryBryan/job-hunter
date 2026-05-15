@@ -7,26 +7,24 @@ from scripts.browser_utils import (
 	wait_for_condition,
 	wait_for_with_retry,
 )
-from scripts.config import LOGIN_EMAIL, LOGIN_PASSWORD, LOGIN_URL, AuthSelector, Sleep
+from scripts.config import (
+	INDEED_LOGIN_URL,
+	LOGIN_EMAIL,
+	LOGIN_PASSWORD,
+	AuthSelector,
+	Sleep,
+)
 from scripts.logger import get_logger
 
 
 logger = get_logger("auth")
 
 
-async def check_logged_in(browser, base_url: str) -> bool:
-	"""Check if the user is already logged into Indeed.
-
-	Args:
-		browser: The nodriver browser instance.
-		base_url: The base URL of Indeed (e.g., 'https://br.indeed.com').
-
-	Returns:
-		True if logged in, False otherwise.
-	"""
+async def check_logged_in(page, base_url: str) -> bool:
+	"""Check if the user is already logged into Indeed."""
 	logger.info("Checking login status...")
 	logger.debug("Navigating to %s", base_url)
-	page = await browser.get(base_url)
+	await page.get(base_url)
 	logger.debug("Navigation complete, waiting for page stabilization...")
 	await human_sleep(Sleep.MEDIUM)
 
@@ -34,18 +32,17 @@ async def check_logged_in(browser, base_url: str) -> bool:
 	await ensure_page_cleared(page)
 
 	logger.debug("Evaluating login state script...")
-	is_logged_in: bool = await page.rate(
+	is_logged_in: bool = await page.evaluate(
 		"window.mosaic?.initialData?.isLoggedIn ?? false"
 	)
 	logger.info("Login status: %s", is_logged_in)
 	return is_logged_in
 
 
-async def login_to_indeed(browser) -> Any:
+async def login_to_indeed(browser, page) -> Any:
 	logger.info("Attempting to log in to Indeed via Google...")
 
-	login_url = LOGIN_URL
-	page = await browser.get(login_url)
+	await page.get(INDEED_LOGIN_URL)
 	await human_sleep(Sleep.SHORT)
 
 	await ensure_page_cleared(page)
@@ -82,11 +79,12 @@ async def login_to_indeed(browser) -> Any:
 		raise RuntimeError("Next button not found")
 
 	await next_btn.click()
+
+	logger.info("Looking for Google password input...")
 	password_input = await wait_for_with_retry(
 		google_tab, AuthSelector.GOOGLE_PASSWORD_INPUT
 	)
 
-	logger.info("Looking for Google password input...")
 	if password_input is None:
 		password_input = await wait_for_with_retry(
 			google_tab, AuthSelector.GOOGLE_PASSWORD_INPUT

@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any
 
-from scripts.config import BASE_URL, IndeedURL
+from scripts.config import INDEED_BASE_URL, IndeedURL
 from scripts.section_parser import extract_description_section
 
 
@@ -37,7 +37,7 @@ def extract_job_cards(html: str) -> list[dict[str, Any]]:
 
 def build_job_url(jk: str) -> str:
 	"""Build a full Indeed job URL from a job key."""
-	base = BASE_URL.rstrip("/")
+	base = INDEED_BASE_URL.rstrip("/")
 	return f"{base}/{IndeedURL.JOB_VIEW_PATH}{jk}"
 
 

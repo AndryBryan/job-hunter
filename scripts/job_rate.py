@@ -49,6 +49,7 @@ def build_output(
 	model: str,
 	jobs: list[dict],
 	total: int,
+	skipped: int,
 ) -> dict:
 	return {
 		"run_at": run_started_at,
@@ -56,6 +57,7 @@ def build_output(
 		"input_file": input_file.name,
 		"model": model,
 		"total": total,
+		"skipped": skipped,
 		"results": jobs,
 	}
 
@@ -79,9 +81,33 @@ async def main() -> None:
 	output_file = get_evaluation_output_file()
 	logger.info("Output file: %s", output_file.name)
 
+	flush_interval = 5
+
 	result_list: list[dict] = []
 	total = len(jobs)
 	completed = 0
+	skipped = 0
+
+	existing_eval = load_json_safe(output_file)
+	if existing_eval is not None and existing_eval.get("input_file") == input_file.name:
+		evaluated_by_jk = {
+			r["jk"]: r["evaluation"]
+			for r in existing_eval.get("results", [])
+			if r.get("jk") and r.get("evaluation") is not None
+		}
+		recovered = 0
+		for job in jobs:
+			if job.get("jk") in evaluated_by_jk:
+				job["evaluation"] = evaluated_by_jk[job["jk"]]
+				result_list.append(job)
+				recovered += 1
+		completed = 0
+		skipped = existing_eval.get("skipped", 0)
+		logger.info(
+			"Recovered %d already-rated jobs from %s",
+			recovered,
+			output_file.name,
+		)
 
 	try:
 		for idx, job in enumerate(jobs):
@@ -89,11 +115,7 @@ async def main() -> None:
 			existing_evaluation = job.get("evaluation")
 
 			if existing_evaluation is not None:
-				logger.info(
-					"[%s] Already rated, skipping",
-					title,
-				)
-				result_list.append(job)
+				logger.debug("[%s] Already rated, skipping", title)
 				continue
 
 			logger.info("[Job %d/%d] %s", idx + 1, total, title)
@@ -113,21 +135,31 @@ async def main() -> None:
 					LLM_MODEL,
 				)
 			except Exception as e:
-				logger.error("[%s] Evaluation failed: %s", title, e)
-				result = {
-					**job,
-					"evaluation": None,
-					"evaluation_error": str(e),
-				}
+				logger.error("[%s] evaluation failed: %s", title, e)
+				result = {**job, "evaluation": None}
 				result_list.append(result)
+				skipped += 1
 				continue
 
-			logger.info("[%s] %s", title, evaluation[:200])
+			logger.debug("[%s] %s", title, evaluation)
 
 			result = {**job, "evaluation": evaluation}
 			result_list.append(result)
 			completed += 1
 
+			if completed % flush_interval == 0:
+				output_data = build_output(
+					run_started_at,
+					resume_path.name,
+					input_file,
+					LLM_MODEL,
+					result_list,
+					total,
+					skipped,
+				)
+				write_json(output_file, output_data)
+
+		if completed > 0 and completed % flush_interval != 0:
 			output_data = build_output(
 				run_started_at,
 				resume_path.name,
@@ -135,12 +167,13 @@ async def main() -> None:
 				LLM_MODEL,
 				result_list,
 				total,
+				skipped,
 			)
 			write_json(output_file, output_data)
 
 		logger.info(
 			"Done. %d/%d jobs rated. Saved to %s",
-			completed,
+			len(result_list),
 			total,
 			output_file.name,
 		)

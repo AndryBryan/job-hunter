@@ -1,0 +1,48 @@
+Idade: 34 anos
+Gênero: Masculino
+Endereço: Padre Miguel, Rio de Janeiro – RJ
+PCD: Não
+Possui veículo: Não
+
+Formação Acadêmica
+Graduação completa em Engenharia de Produção 2018 – 2025
+Curso de extensão em andamento em Gestão de Projetos 2025 – 2026
+Curso de extensão em andamento em Business Intelligence 2025 – 2026
+
+Experiência Profissional
+Estágio em Engenharia de Produção, Eletronuclear 2023 – 2024
+•	Construção de gráficos e visualizações de dados e KPIs em PowerBI.
+•	Elaboração de planilhas e tratamento de dados em Excel.
+•	Estruturação de cronogramas e workflows no MS Project.
+•	Organização e manutenção da documentação da equipe no SharePoint.
+•	Participação de projetos com a metodologia Kanban por meio do MS Planner.
+•	Redação e revisão de relatórios periódicos no MS Word.
+•	Envio e solicitação de informações e comunicados entre departamentos por meio do Outlook.
+Programador Autônomo 2018 – 2023
+•	Comunicação diretamente com clientes em inglês, por vídeo chamada e por escrito.
+•	Desenvolvimento de websites fullstack com Python, SQL, JavaScript e HTML/CSS.
+•	Desenvolvimento de robôs e indicadores financeiros, com Python, MQL4 e PineScript.
+•	Desenvolvimento de smart contracts em blockchain com Solidity e JavaScript.
+•	Desenvolvimento de chatbots de atendimento por inteligência artificial em JavaScript.
+
+Idiomas
+Inglês - avançado (nível C1)
+Espanhol - básico
+
+Habilidades e Competências
+•	Power BI
+•	Excel
+•	Microsoft Project
+•	Microsoft Planner
+•	SharePoint
+•	Microsoft Teams
+•	Pacote Office
+•	SQL
+•	Python
+•	JavaScript
+•	HTML/CSS
+•	Solidity
+
+Carta de Apresentação
+Sou recém formado como engenheiro de produção e anteriormente atuei como programador autônomo entre 2018 e 2023, conquistando meus próprios clientes, por vezes internacionais, me comunicando em inglês por vídeo e por escrito. Fui responsável pelo ciclo completo da maioria dos projetos, desde a concepção até a entrega final, mas também participei de pequenas equipes com outros programadores, designers e ilustradores. Os projetos concluídos envolveram diversos tipos de automações, incluindo chatbots para Instagram e Telegram (com ou sem atendimento por Inteligência Artificial), websites fullstack (com Python e Javascript para o backend, SQL para banco de dados e HTML/CSS para frontend), robôs e indicadores financeiros de trading automatizado e integrações web com smart contracts em blockchain.
+Fiz meu estágio de engenharia de produção na Eletronuclear, entre 2023 e 2024, no departamento de controle de projetos, onde vivenciei um ambiente corporativo formal, no qual pude exercitar meu trabalho junto a grandes equipes de diferentes áreas. Neste período fui responsável por fazer tratamento e análise de dados de performance em planilhas no Excel, além de criar gráficos e visualização destes dados e KPIs em PowerBI, e apresentar os resultados para outras equipes. Adicionalmente, tive experiências com planejamento e gestão de projetos, onde utilizei o Microsoft Project e Microsoft Planner para estruturação de cronogramas e fluxogramas, fazendo uso da metodologia Kanban para o gerenciamento de tarefas. Neste período também me familiarizei com o uso de EPIs em ambientes de risco, assim como conceitos de segurança no trabalho.

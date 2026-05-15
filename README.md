@@ -1,6 +1,6 @@
 # job-hunter
 
-Indeed job scraping, evaluation, and LLM-powered matching.
+Indeed job scraping and LLM-powered matching.
 
 ## Setup
 
@@ -53,7 +53,18 @@ Key variables in `.env`:
 | `BASE_URL`       | Indeed regional domain              |
 | `LOGIN_EMAIL`    | Indeed account email                |
 | `LOGIN_PASSWORD` | Indeed account password             |
-| `LLM_MODEL`      | LLM model for job evaluation        |
+| `LLM_MODEL`      | LLM model for job rating            |
 | `*_API_KEY`      | API key for the LLM provider        |
 | `HEADLESS`       | `true` to hide the browser          |
 | `LOG_LEVEL`      | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+
+## Directories
+
+`input/` => **User-provided files.**
+- `resume.txt` (your resume text),
+- `search_profiles.json` (job search queries and filters)
+
+`output/` => **Generated results.**
+- `JOB_CARDS_*.json` (discovered listings)
+- `JOB_DESCRIPTION_*.json` (full details)
+- `JOB_EVALUATION_*.json` (LLM ratings), and debug HTML snapshots
