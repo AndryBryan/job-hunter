@@ -39,7 +39,8 @@ LOG_LEVEL: str = "DEBUG"
 INDEED_BASE_URL: str = "https://br.indeed.com"
 INDEED_LOGIN_URL: str = "https://secure.indeed.com/auth"
 
-CHECK_LOGIN: bool = os.environ.get("CHECK_LOGIN", "true").strip().lower() == "true"
+CHECK_LOGIN: bool = os.environ.get("CHECK_LOGIN", "false").strip().lower() == "true"
+AUTO_CAPTCHA: bool = os.environ.get("AUTO_CAPTCHA", "false").strip().lower() == "true"
 
 if CHECK_LOGIN:
 	LOGIN_EMAIL: str = _require("LOGIN_EMAIL")
@@ -65,11 +66,11 @@ RESUME_FILE: Path = Path(__file__).parent.parent / "input" / "resume.txt"
 
 BROWSER_RETRY_TIMEOUT: int = 3
 BROWSER_MAX_RETRIES: int = 3
-CAPTCHA_TIMEOUT: int = 60
+CAPTCHA_TIMEOUT: int = 120
 
 RETRY_MAX_ATTEMPTS: int = 3
 RETRY_BASE_DELAY: float = 10.0
-RETRY_MAX_DELAY: float = 60.0
+RETRY_MAX_DELAY: float = 120.0
 
 
 class Sleep:
@@ -132,16 +133,16 @@ BLACKLISTED_TITLE_WORDS: list[str] = [
 	"estágio",
 	"estagiário",
 	"jovem",
-	"pcd",
+	"PCD",
 	"deficiência",
 	"exclusivo",
 	"pleno",
-	"pl",
+	"PL",
 	"sênior",
-	"senior",
-	"sr",
+	"SR",
 	"especialista",
-	"técnico",
+	"técnico de",
+	"técnico em",
 	"operador",
 	"ajudante",
 	"encarregado",
@@ -150,6 +151,8 @@ BLACKLISTED_TITLE_WORDS: list[str] = [
 	"pizzaiolo",
 	"confeiteiro",
 	"vendedor",
+	"atendente",
+	"comercial",
 	"supervisor",
 	"inspetor",
 	"monitor",
@@ -158,11 +161,13 @@ BLACKLISTED_TITLE_WORDS: list[str] = [
 	"coordenador",
 	"chefe",
 	"líder",
-	"lider",
 	"marketing",
+	"laboratório",
+	"microbiologia",
 	"farmácia",
 	"nutrição",
 	"civil",
 	"mecânico",
 	"mecânica",
+	"TI",
 ]

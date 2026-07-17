@@ -78,23 +78,6 @@ async def _find_turnstile_iframe(page) -> dict | None:
 	}
 
 
-async def _apply_stealth_patches(page) -> None:
-	"""Register stealth patches on all future documents in this page.
-
-	Must be called BEFORE navigating to the target URL so the patches fire
-	on the first document load.
-	"""
-	try:
-		await page.send(
-			cdp.page.add_script_to_evaluate_on_new_document(
-				source="Object.defineProperty(navigator, 'webdriver', { get: () => undefined });"
-			)
-		)
-		logger.debug("Stealth patches registered")
-	except Exception as e:
-		logger.debug("Failed to register stealth patches: %s", e)
-
-
 async def _cdp_click_with_screen(page, x: float, y: float):
 	"""Dispatch a CDP mouse click with realistic screenX/screenY coordinates.
 

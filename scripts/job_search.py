@@ -25,8 +25,8 @@ from scripts.json_extractor import build_job_url, extract_job_cards
 from scripts.logger import get_logger, setup_logging
 from scripts.outputs import (
 	build_search_output,
+	get_date_string,
 	get_search_output_file,
-	get_timestamp,
 	load_json_safe,
 	write_json,
 )
@@ -98,6 +98,7 @@ def _save_output(
 	blacklisted_titles_removed: int = 0,
 	failed_searches: list[dict[str, str]] | None = None,
 	query_all_jks: dict[str, set[str]] | None = None,
+	jobs_per_profile: dict[str, dict[str, int]] | None = None,
 ) -> None:
 	output = build_search_output(
 		run_started_at,
@@ -106,6 +107,7 @@ def _save_output(
 		blacklisted_titles_removed,
 		failed_searches,
 		query_all_jks,
+		jobs_per_profile,
 	)
 	write_json(output_file, output)
 
@@ -115,10 +117,7 @@ async def process_failed_urls(
 	failed_entries: list[dict[str, str]],
 	seen_job_keys: set[str],
 	job_list: list[dict[str, Any]],
-	_jobs_per_profile: dict[str, dict[str, int]],
-	_duplicates_skipped: int,
 	query_all_jks: dict[str, set[str]],
-	_is_logged_in: bool = True,
 ) -> tuple[list[dict[str, str]], int, int]:
 	"""Process a list of failed URL entries and return new failed entries, new jobs count, and duplicates count."""
 	all_failed_entries: list[dict[str, str]] = []
@@ -127,7 +126,7 @@ async def process_failed_urls(
 
 	for entry in failed_entries:
 		search_url = entry["url"]
-		query = entry.get("query", "unknown")
+		query = entry.get("query", entry.get("profile_key", "unknown").split(" (")[0])
 		profile_key = entry.get("profile_key", "unknown")
 		try:
 			logger.info(f"Retrying failed URL: {search_url}")
@@ -233,7 +232,6 @@ async def run_single_search(
 				failed_urls.append(
 					{
 						"url": search_url,
-						"query": search_profile["query"],
 						"profile_key": profile_key,
 					}
 				)
@@ -251,7 +249,6 @@ async def run_single_search(
 				failed_urls.append(
 					{
 						"url": search_url,
-						"query": search_profile["query"],
 						"profile_key": profile_key,
 					}
 				)
@@ -293,9 +290,6 @@ async def run_single_search(
 				await human_sleep(Sleep.MEDIUM)
 				break
 
-			if current_page < max_pages - 1:
-				await wait_for_with_retry(page, Selector.JOB_LINK)
-
 		except Exception as error:
 			if isinstance(error, ConnectionError):
 				raise
@@ -303,7 +297,6 @@ async def run_single_search(
 			failed_urls.append(
 				{
 					"url": search_url,
-					"query": search_profile["query"],
 					"profile_key": profile_key,
 				}
 			)
@@ -376,12 +369,6 @@ async def search_ids() -> None:
 					"failed_searches", []
 				)
 				if failed_urls_to_retry:
-					# Normalize old format (list of strings) to new format (list of dicts)
-					if isinstance(failed_urls_to_retry[0], str):
-						failed_urls_to_retry = [
-							{"url": u, "query": "unknown", "profile_key": "unknown"}
-							for u in failed_urls_to_retry
-						]
 					retry_mode = True
 					logger.info(
 						f"Found {len(failed_urls_to_retry)} failed URLs from today's run. Entering retry-only mode."
@@ -394,7 +381,7 @@ async def search_ids() -> None:
 			logger.warning(f"Could not load today's JOB_CARDS file: {e}")
 
 	if run_started_at is None:
-		run_started_at = get_timestamp()
+		run_started_at = get_date_string()
 
 	# If not retrying, skip already-completed profiles
 	if not retry_mode and todays_file and jobs_per_profile:
@@ -429,10 +416,7 @@ async def search_ids() -> None:
 					failed_urls_to_retry,
 					seen_job_keys,
 					job_list,
-					jobs_per_profile,
-					duplicates_skipped,
 					query_all_jks,
-					is_logged_in,
 				)
 				all_failed_urls.extend(retry_failed_urls)
 				duplicates_skipped += retry_dupes
@@ -484,36 +468,35 @@ async def search_ids() -> None:
 					duplicates_skipped += dupes
 					logger.info("%d new jobs collected", new_jobs)
 
-					if BLACKLISTED_TITLE_WORDS:
-						before = len(job_list)
-						job_list = filter_by_blacklist(
-							job_list, BLACKLISTED_TITLE_WORDS, field="title"
-						)
-						filtered_out = before - len(job_list)
-						if filtered_out:
-							blacklisted_titles_count += filtered_out
-							logger.info("%d jobs filtered out by title", filtered_out)
+			if BLACKLISTED_TITLE_WORDS:
+				before = len(job_list)
+				job_list = filter_by_blacklist(
+					job_list, BLACKLISTED_TITLE_WORDS, field="title"
+				)
+				filtered_out = before - len(job_list)
+				if filtered_out:
+					blacklisted_titles_count += filtered_out
+					logger.info("%d jobs filtered out by title", filtered_out)
 
-					if WHITELISTED_JOB_TYPES:
-						before = len(job_list)
-						job_list = filter_by_field(
-							job_list, WHITELISTED_JOB_TYPES, field="job_type"
-						)
-						filtered_out = before - len(job_list)
-						if filtered_out:
-							logger.info(
-								"%d jobs filtered out by job_type", filtered_out
-							)
+			if WHITELISTED_JOB_TYPES:
+				before = len(job_list)
+				job_list = filter_by_field(
+					job_list, WHITELISTED_JOB_TYPES, field="job_type"
+				)
+				filtered_out = before - len(job_list)
+				if filtered_out:
+					logger.info("%d jobs filtered out by job_type", filtered_out)
 
-					_save_output(
-						output_file,
-						job_list,
-						duplicates_skipped,
-						run_started_at,
-						blacklisted_titles_count,
-						all_failed_urls,
-						query_all_jks,
-					)
+			_save_output(
+				output_file,
+				job_list,
+				duplicates_skipped,
+				run_started_at,
+				blacklisted_titles_count,
+				all_failed_urls,
+				query_all_jks,
+				jobs_per_profile,
+			)
 
 			# Final save after all processing
 			_save_output(
@@ -524,6 +507,7 @@ async def search_ids() -> None:
 				blacklisted_titles_count,
 				all_failed_urls,
 				query_all_jks,
+				jobs_per_profile,
 			)
 
 			mode_desc = "retry" if retry_mode else "normal"

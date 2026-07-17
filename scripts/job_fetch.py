@@ -8,9 +8,9 @@ from scripts.config import INDEED_BASE_URL, RETRY_MAX_ATTEMPTS, Sleep
 from scripts.json_extractor import extract_job_details
 from scripts.logger import get_logger, setup_logging
 from scripts.outputs import (
+	get_date_string,
 	get_latest_aggregate_file,
 	get_output_file,
-	get_timestamp,
 	load_aggregate_jobs,
 	load_existing_details,
 	save_output,
@@ -118,7 +118,7 @@ async def main():
 	logger.info("Already have %d jobs in detailed file", len(existing_details))
 
 	output_file = get_output_file()
-	run_started_at = get_timestamp()
+	run_started_at = get_date_string()
 	logger.info("Output file: %s", output_file.name)
 
 	job_list: list[dict[str, Any]] = []

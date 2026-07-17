@@ -18,78 +18,46 @@
 			"_comment2": "location remote"
 		}
 	},
+
 	{"query": "trainee de engenharia"},
 	{"query": "analista de engenharia júnior"},
 	{"query": "assistente de engenharia"},
 	{"query": "auxiliar de engenharia"},
-	{"query": "engenheiro de produção júnior"},
-	{"query": "trainee de engenharia de produção"},
 	{"query": "assistente de engenharia de produção"},
 	{"query": "analista de engenharia de produção júnior"},
 
-	{"query": "analista administrativo júnior"},
-	{"query": "assistente administrativo"},
-	{"query": "auxiliar administrativo"},
 	{"query": "suporte administrativo"},
-	{"query": "trainee administrativo"},
+	{"query": "assistente administrativo"},
+	{"query": "analista administrativo júnior"},
 
 	{"query": "analista júnior"},
 
-	{"query": "backoffice júnior"},
-	{"query": "auxiliar de backoffice"},
-	{"query": "suporte de backoffice"},
-	{"query": "analista de backoffice júnior"},
-
-	{"query": "trainee de estoque"},
-	{"query": "analista de estoque júnior"},
-
 	{"query": "analista de processos júnior"},
-
-	{"query": "analista de qualidade júnior"},
-
-	{"query": "analista de project management office júnior"},
-	{"query": "assistente de projetos"},
-	{"query": "suporte de projetos"},
-	{"query": "trainee de projetos"},
-	{"query": "analista de projetos júnior"},
-
-	{"query": "suporte de produção"},
-	{"query": "trainee de produção"},
-	{"query": "analista de produção júnior"},
-
-	{"query": "suporte de planejamento e controle da produção"},
-	{"query": "analista de planejamento e controle da produção júnior"},
-	{"query": "planejamento e controle júnior"},
-	{"query": "planejamento e controle da manutenção júnior"},
-	{"query": "auxiliar de planejamento e controle da manutenção"},
-	{"query": "suporte de planejamento e controle da manutenção"},
-	{"query": "analista de planejamento e controle da manutenção júnior"},
-	{"query": "analista de controle júnior"},
-	{"query": "trainee de planejamento"},
-	{"query": "analista de planejamento júnior"},
-
-	{"query": "analista de PCM júnior"},
-	{"query": "auxiliar de PCP"},
-	{"query": "analista de PCP júnior"},
-	{"query": "auxiliar de PMO"},
-	{"query": "analista de PMO júnior"},
 
 	{"query": "analista de suporte júnior"},
 
-	{"query": "analista de gestão júnior"},
-
-	{"query": "assistente de logística"},
-	{"query": "analista de logística júnior"},
-
 	{"query": "analista de melhoria contínua júnior"},
 
-	{"query": "analista de lean júnior"},
+	{"query": "analista de suprimentos júnior"},
 
-	{"query": "auxiliar de cadeia de suprimentos"},
-	{"query": "suporte de cadeia de suprimentos"},
-	{"query": "analista de cadeia de suprimentos júnior"},
+	{"query": "analista de operações"},
 
-	{"query": "auxiliar de supply chain"},
-	{"query": "suporte de supply chain"},
-	{"query": "analista de supply chain júnior"}
+	{"query": "assistente de projetos"},
+	{"query": "trainee de projetos"},
+
+	{"query": "analista de produção júnior"},
+
+	{"query": "PCP"},
+	{"query": "assistente de PCP"},
+
+	{"query": "assistente de planejamento"},
+	{"query": "analista de planejamento júnior"},
+	{"query": "planejamento e controle júnior"},
+	{"query": "analista de controle júnior"},
+
+	{"query": "PMO"},
+	{"query": "assistente de PMO"},
+
+	{"query": "assistente de logística"},
+	{"query": "analista de logística júnior"}
 ]

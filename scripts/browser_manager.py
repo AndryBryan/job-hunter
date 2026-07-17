@@ -7,7 +7,6 @@ import nodriver
 
 from scripts.auth import check_logged_in, login_to_indeed
 from scripts.browser_utils import cleanup_browser, ensure_page_cleared, human_sleep
-from scripts.captcha_handler import _apply_stealth_patches
 from scripts.config import CHECK_LOGIN, HEADLESS, Sleep
 from scripts.logger import get_logger
 
@@ -34,15 +33,13 @@ async def start_browser() -> nodriver.Browser:
 @asynccontextmanager
 async def browser_session(base_url: str):
 	"""
-	Context manager for browser lifecycle with stealth patches and login.
+	Context manager for browser lifecycle with login handling.
 
-	Creates a page with stealth patches active before any Indeed navigation.
-	Every page.get() call on the yielded page is patched.
+	Creates a page and handles navigation and login if needed.
 	"""
 	browser = await start_browser()
 	try:
 		page = await browser.get("about:blank")
-		await _apply_stealth_patches(page)
 
 		is_logged_in = False
 		if CHECK_LOGIN:

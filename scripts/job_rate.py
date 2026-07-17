@@ -7,9 +7,9 @@ from scripts.config import LLM_MODEL, RESUME_FILE
 from scripts.llm_client import rate
 from scripts.logger import get_logger, setup_logging
 from scripts.outputs import (
+	get_date_string,
 	get_evaluation_output_file,
 	get_latest_description_file,
-	get_timestamp,
 	load_json_safe,
 	write_json,
 )
@@ -77,7 +77,7 @@ async def main() -> None:
 	jobs = load_jobs(input_file)
 	logger.info("Found %d jobs to rate", len(jobs))
 
-	run_started_at = get_timestamp()
+	run_started_at = get_date_string()
 	output_file = get_evaluation_output_file()
 	logger.info("Output file: %s", output_file.name)
 

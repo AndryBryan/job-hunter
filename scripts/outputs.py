@@ -97,8 +97,8 @@ def get_search_output_file() -> Path:
 
 def load_aggregate_jobs(aggregate_file: Path) -> list[dict[str, Any]]:
 	"""Load jobs from an aggregate file."""
-	data = read_json(aggregate_file)
-	return data.get("jobs", [])
+	data = load_json_safe(aggregate_file)
+	return data.get("jobs", []) if data else []
 
 
 def save_output(
@@ -122,11 +122,6 @@ def save_output(
 	write_json(output_file, output_data)
 
 
-def get_timestamp() -> str:
-	"""Get current datetime formatted for JSON timestamps."""
-	return datetime.now().strftime("%d-%m-%Y")
-
-
 def build_search_output(
 	run_started_at: str,
 	job_list: list[dict[str, Any]],
@@ -134,6 +129,7 @@ def build_search_output(
 	blacklisted_titles_removed: int = 0,
 	failed_searches: list[dict[str, str]] | None = None,
 	query_all_jks: dict[str, set[str]] | None = None,
+	jobs_per_profile: dict[str, dict[str, int]] | None = None,
 ) -> dict[str, Any]:
 	"""Build the output structure for job search results."""
 	stats: dict[str, Any] = {
@@ -144,20 +140,17 @@ def build_search_output(
 		stats["blacklisted_titles_removed"] = blacklisted_titles_removed
 	if failed_searches:
 		stats["failed_searches"] = failed_searches
+	if jobs_per_profile:
+		stats["by_profile"] = jobs_per_profile
 
 	queries: dict[str, list[str]] = {
 		query: sorted(jks) for query, jks in (query_all_jks or {}).items()
 	}
 
-	cleaned_jobs = []
-	for job in job_list:
-		cleaned = {k: v for k, v in job.items() if k not in ("job_type", "remote")}
-		cleaned_jobs.append(cleaned)
-
 	return {
 		"run_at": run_started_at,
 		"stats": stats,
-		"jobs": cleaned_jobs,
+		"jobs": job_list,
 		"queries": queries,
 	}
 

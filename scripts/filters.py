@@ -1,6 +1,7 @@
 """Post-search filtering for job results."""
 
 import re
+import unicodedata
 from typing import Any
 
 
@@ -31,6 +32,11 @@ def filter_by_field(
 	return [job for job in job_list if _matches(job)]
 
 
+def _strip_accents(text: str) -> str:
+	"""Remove accents/diacritics from a string, leaving plain ASCII."""
+	return unicodedata.normalize("NFKD", text).encode("ASCII", "ignore").decode("ASCII")
+
+
 def filter_by_blacklist(
 	job_list: list[dict[str, Any]],
 	keywords: list[str],
@@ -39,16 +45,21 @@ def filter_by_blacklist(
 	"""Remove entries whose field contains any blacklisted keyword.
 
 	Comparison is case-insensitive whole-word match using word boundaries.
+	Accents/diacritics are stripped before matching — "técnico" matches "tecnico".
 	Empty keywords returns the list unchanged (no filtering).
 	"""
 	if not keywords:
 		return job_list
-	patterns = [re.compile(rf"\b{re.escape(kw)}\b", re.IGNORECASE) for kw in keywords]
+	normalized_keywords = [_strip_accents(kw) for kw in keywords]
+	patterns = [
+		re.compile(rf"\b{re.escape(kw)}\b", re.IGNORECASE) for kw in normalized_keywords
+	]
 
 	def _excluded(job: dict[str, Any]) -> bool:
 		value = job.get(field)
 		if not isinstance(value, str):
 			return False
-		return any(p.search(value) for p in patterns)
+		value_normalized = _strip_accents(value)
+		return any(p.search(value_normalized) for p in patterns)
 
 	return [job for job in job_list if not _excluded(job)]

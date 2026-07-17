@@ -1,9 +1,10 @@
-- is there a way for the browser window to pop up above the others when captcha is found ?
-- auto captcha is failing (bad human click - see debug script - use llm)
-- implement scroll and history filler to disguise user activity
+- make better search profiles queryes (check the ones with < 15 in the site for result relevance)
+- make more informative output json for job searches (see failed and retryes)
 
-- make better search profiles queryes
-- make more informative output json for job searches
+- is there a way for the browser window to pop up above the others when captcha is found ?
+- implement browser open and manual navigation
+- auto captcha is failing (bad human click - see debug script - use llm)
+- implement scroll and click job cards to disguise user activity
 
 ---
 

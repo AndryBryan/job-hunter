@@ -9,6 +9,7 @@ from scripts.captcha_handler import (
 	wait_for_captcha_resolution,
 )
 from scripts.config import (
+	AUTO_CAPTCHA,
 	BROWSER_MAX_RETRIES,
 	BROWSER_RETRY_TIMEOUT,
 	CAPTCHA_TIMEOUT,
@@ -105,10 +106,13 @@ async def ensure_page_cleared(page, timeout: int = CAPTCHA_TIMEOUT) -> bool:
 	manual resolution.
 	"""
 	if await detect_cloudflare_challenge(page):
-		logger.debug("Cloudflare challenge detected, attempting auto-solve...")
-		if await auto_solve_turnstile(page):
-			return True
-		logger.debug("Auto-solve failed, waiting for manual resolution")
+		if AUTO_CAPTCHA:
+			logger.debug("Cloudflare challenge detected, attempting auto-solve...")
+			if await auto_solve_turnstile(page):
+				return True
+			logger.debug("Auto-solve failed, waiting for manual resolution")
+		else:
+			logger.debug("Auto-captcha disabled, waiting for manual resolution")
 		await wait_for_captcha_resolution(page, timeout)
 		return True
 	return False

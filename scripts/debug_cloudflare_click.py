@@ -137,13 +137,6 @@ async def main():
 		browser_args=["--enable-features=IsolateOrigins,site-per-process"],
 	)
 	page = await browser.get(TEST_URL)
-	await page.send(
-		cdp.page.add_script_to_evaluate_on_new_document(
-			source="Object.defineProperty(navigator, 'webdriver', { get: () => undefined });"
-		)
-	)
-	await page.get(TEST_URL)
-	await asyncio.sleep(5)
 
 	rect = await _find_turnstile_iframe(page)
 	if not rect:
