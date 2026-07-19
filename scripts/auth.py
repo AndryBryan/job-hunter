@@ -8,13 +8,12 @@ from scripts.browser_utils import (
 	wait_for_with_retry,
 )
 from scripts.config import (
-	INDEED_LOGIN_URL,
 	LOGIN_EMAIL,
 	LOGIN_PASSWORD,
-	AuthSelector,
 	Sleep,
 )
 from scripts.logger import get_logger
+from scripts.sites.indeed import INDEED_LOGIN_URL, AuthSelector
 
 
 logger = get_logger("auth")

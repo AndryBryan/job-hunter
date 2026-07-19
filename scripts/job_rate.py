@@ -7,12 +7,14 @@ from scripts.config import LLM_MODEL, RESUME_FILE
 from scripts.llm_client import rate
 from scripts.logger import get_logger, setup_logging
 from scripts.outputs import (
-	get_date_string,
 	get_evaluation_output_file,
+	get_job_id,
 	get_latest_description_file,
+	get_run_timestamp,
 	load_json_safe,
 	write_json,
 )
+from scripts.sites.registry import DEFAULT_SITE
 
 
 logger = get_logger("rate_jobs")
@@ -62,12 +64,12 @@ def build_output(
 	}
 
 
-async def main() -> None:
+async def main(site_name: str = DEFAULT_SITE) -> None:
 	resume_path = RESUME_FILE
 	resume_text = load_resume(resume_path)
 	logger.info("Resume loaded from %s", resume_path.name)
 
-	input_file = get_latest_description_file()
+	input_file = get_latest_description_file(site_name)
 	if not input_file:
 		logger.error("No description file found. Run job_fetch.py first.")
 		return
@@ -77,8 +79,8 @@ async def main() -> None:
 	jobs = load_jobs(input_file)
 	logger.info("Found %d jobs to rate", len(jobs))
 
-	run_started_at = get_date_string()
-	output_file = get_evaluation_output_file()
+	run_started_at = get_run_timestamp()
+	output_file = get_evaluation_output_file(site_name)
 	logger.info("Output file: %s", output_file.name)
 
 	flush_interval = 5
@@ -90,15 +92,16 @@ async def main() -> None:
 
 	existing_eval = load_json_safe(output_file)
 	if existing_eval is not None and existing_eval.get("input_file") == input_file.name:
-		evaluated_by_jk = {
-			r["jk"]: r["evaluation"]
+		evaluated_by_id = {
+			get_job_id(r): r["evaluation"]
 			for r in existing_eval.get("results", [])
-			if r.get("jk") and r.get("evaluation") is not None
+			if get_job_id(r) and r.get("evaluation") is not None
 		}
 		recovered = 0
 		for job in jobs:
-			if job.get("jk") in evaluated_by_jk:
-				job["evaluation"] = evaluated_by_jk[job["jk"]]
+			job_id = get_job_id(job)
+			if job_id in evaluated_by_id:
+				job["evaluation"] = evaluated_by_id[job_id]
 				result_list.append(job)
 				recovered += 1
 		completed = 0

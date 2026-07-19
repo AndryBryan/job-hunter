@@ -67,9 +67,9 @@ def write_markdown_report(output_data: dict) -> Path:
 	return file_path
 
 
-def main() -> None:
+def main(site_name: str = "") -> None:
 	"""Read the latest evaluation JSON and generate a Markdown report."""
-	input_file = get_latest_evaluation_file()
+	input_file = get_latest_evaluation_file(site_name)
 	if not input_file:
 		logger.error("No evaluation JSON file found. Run job-rate first.")
 		return

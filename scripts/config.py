@@ -36,8 +36,8 @@ def _validate_api_key() -> None:
 
 HEADLESS: bool = False
 LOG_LEVEL: str = "DEBUG"
-INDEED_BASE_URL: str = "https://br.indeed.com"
-INDEED_LOGIN_URL: str = "https://secure.indeed.com/auth"
+
+USER_AGENT: str = "JobHunter/1.0 (+https://github.com/job-hunter)"
 
 CHECK_LOGIN: bool = os.environ.get("CHECK_LOGIN", "false").strip().lower() == "true"
 AUTO_CAPTCHA: bool = os.environ.get("AUTO_CAPTCHA", "false").strip().lower() == "true"
@@ -76,41 +76,16 @@ RETRY_MAX_DELAY: float = 120.0
 class Sleep:
 	"""Sleep duration ranges for human-like delays (in seconds)."""
 
+	POLL = 1
+	MICRO = (0.2, 0.6)
 	SHORT = (4, 6)
 	MEDIUM = (7, 10)
 	LONG = (10, 15)
-	MICRO = (0.2, 0.6)
-	POLL = 1
 
 
-# ─── Browser selectors ────────────────────────────────────────────────────────
+# ─── Indeed base URL + search URL (shared with json_extractor) ───────────────
 
-
-class Selector:
-	"""CSS selectors used throughout the application."""
-
-	JOB_LINK = "a[data-jk]"
-	NO_RESULTS = ".jobsearch-NoResult-messageContainer"
-
-
-# ─── Auth selectors ───────────────────────────────────────────────────────────
-
-
-class AuthSelector:
-	"""Selectors for authentication flows (Google login)."""
-
-	GOOGLE_EMAIL_INPUT = 'input[name="identifier"]'
-	GOOGLE_PASSWORD_INPUT = 'input[type="password"]'
-
-
-# ─── Indeed selectors ─────────────────────────────────────────────────────────
-
-
-class IndeedSelector:
-	"""CSS selectors for Indeed pages."""
-
-	DESCRIPTION_PRIMARY = "#jobDescriptionText"
-	DESCRIPTION_SECONDARY = ".jobsearch-BodyContainer"
+INDEED_BASE_URL: str = "https://br.indeed.com"
 
 
 class IndeedURL:
@@ -122,52 +97,39 @@ class IndeedURL:
 
 # ─── Search configuration ─────────────────────────────────────────────────────
 
-MAX_PAGES: int = 100
+# ─── Rio Vagas feed ingestion ─────────────────────────────────────────────────
+
+# Pages fetched per run (small-batch, cursor-resumable ingestion). The batch
+# size is the only per-invocation bound; termination across resumed runs is
+# guaranteed by the feed itself ending (empty page), the optional days_back
+# date cutoff (when the profile sets it), or the time-based resume boundary
+# (re-reaching already-ingested posted time), so no separate hard page ceiling
+# or default cutoff is needed.
+RIOVAGAS_BATCH_PAGES: int = 3
+# Feed HTTP timeout (seconds).
+RIOVAGAS_FEED_TIMEOUT: int = 60
+# Per-request retry/backoff for transient feed failures.
+RIOVAGAS_RETRY_ATTEMPTS: int = 3
+RIOVAGAS_RETRY_BACKOFF: float = 10.0
+# Base path for the resume cursor persisted between runs. The cursor is
+# date-scoped: ``riovagas_state.py`` derives ``.riovagas_state_<date>.json``
+# from this base so each calendar day starts a fresh ingestion.
+RIOVAGAS_STATE_FILE: Path = (
+	Path(__file__).parent.parent / "output" / ".riovagas_state.json"
+)
+
+# Rio Vagas detail-page noise classes inside ``div.entry-content``.
+# Elements with any of these CSS classes have their text suppressed during
+# description extraction (share bars, related-job lists, ads, etc.).
+RIOVAGAS_NOISE_CLASSES: frozenset[str] = frozenset(
+	{
+		"vce-share-bar",
+		"veja-tambem",
+		"mailster-post-form",
+		"btn-candidatar",
+		"code-block",
+		"mais-acessadas-wptouch",
+	}
+)
 
 SORT_OPTIONS = {"relevance", "date"}
-
-# Post-search filtering — applied after scraping, before saving.
-# Empty list means no filtering. Values are case-insensitive.
-WHITELISTED_JOB_TYPES: list[str] = ["", "Efetivo/CLT", "Tempo Integral"]
-BLACKLISTED_TITLE_WORDS: list[str] = [
-	"estágio",
-	"estagiário",
-	"jovem",
-	"PCD",
-	"deficiência",
-	"exclusivo",
-	"pleno",
-	"PL",
-	"sênior",
-	"SR",
-	"especialista",
-	"técnico de",
-	"técnico em",
-	"operador",
-	"ajudante",
-	"encarregado",
-	"cozinha",
-	"cozinheiro",
-	"pizzaiolo",
-	"confeiteiro",
-	"vendedor",
-	"atendente",
-	"comercial",
-	"supervisor",
-	"inspetor",
-	"monitor",
-	"gestor",
-	"gerente",
-	"coordenador",
-	"chefe",
-	"líder",
-	"marketing",
-	"laboratório",
-	"microbiologia",
-	"farmácia",
-	"nutrição",
-	"civil",
-	"mecânico",
-	"mecânica",
-	"TI",
-]

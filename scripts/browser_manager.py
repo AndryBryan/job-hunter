@@ -5,10 +5,10 @@ from pathlib import Path
 
 import nodriver
 
-from scripts.auth import check_logged_in, login_to_indeed
 from scripts.browser_utils import cleanup_browser, ensure_page_cleared, human_sleep
 from scripts.config import CHECK_LOGIN, HEADLESS, Sleep
 from scripts.logger import get_logger
+from scripts.sites.registry import DEFAULT_SITE, get_site
 
 
 logger = get_logger("browser_manager")
@@ -31,21 +31,27 @@ async def start_browser() -> nodriver.Browser:
 
 
 @asynccontextmanager
-async def browser_session(base_url: str):
+async def browser_session(base_url: str, site_name: str = DEFAULT_SITE):
 	"""
 	Context manager for browser lifecycle with login handling.
 
-	Creates a page and handles navigation and login if needed.
+	Creates a page and handles navigation and login if the active site
+	declares an ``auth_strategy``. Public sites (auth_strategy is None) only
+	open the homepage.
 	"""
+	site = get_site(site_name)
 	browser = await start_browser()
 	try:
 		page = await browser.get("about:blank")
 
 		is_logged_in = False
-		if CHECK_LOGIN:
+		if site.auth_strategy is not None and CHECK_LOGIN:
+			from scripts.auth import check_logged_in
+
 			is_logged_in = await check_logged_in(page, base_url)
 			if not is_logged_in:
-				page = await login_to_indeed(browser, page)
+				page = await site.auth_strategy(browser, page)
+				is_logged_in = True
 		else:
 			await page.get(base_url)
 			await human_sleep(Sleep.SHORT)

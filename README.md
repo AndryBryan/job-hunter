@@ -1,6 +1,8 @@
 # job-hunter
 
-Indeed job scraping and LLM-powered matching.
+Job scraping and LLM-powered matching across multiple job boards.
+
+Supported sites: **Indeed** (`indeed`) and **Rio Vagas** (`riovagas`).
 
 ## Setup
 
@@ -17,22 +19,25 @@ After `pip install -e .`, these commands are available:
 
 | Command      | Description                                      |
 | ------------ | ------------------------------------------------ |
-| `job-search` | Scrape Indeed for job listings                   |
-| `job-fetch`  | Fetch full descriptions for each job             |
-| `job-rate`   | Score jobs against your resume                   |
-| `job-run`    | Run all three in sequence: search → fetch → rate |
+| `job-search --site <site>` | Scrape a job board for listings (`indeed` or `riovagas`) |
+| `job-fetch --site <site>`  | Fetch full descriptions for each job    |
+| `job-rate --site <site>`   | Score jobs against your resume             |
+| `job-run --site <site>`    | Run all three in sequence: search → fetch → rate |
 
-Run individually:
+Run individually (defaults to `indeed` if `--site` is omitted):
 ```bash
-job-search
-job-fetch
-job-rate
+job-search --site riovagas
+job-fetch --site riovagas
+job-rate --site riovagas
 ```
 
-Or run the full pipeline:
+Or run the full pipeline for one site:
 ```bash
-job-run
+job-run --site riovagas
 ```
+
+> Rio Vagas is ingested from its public RSS feed (no login, no browser). Each
+> site keeps its own output files and profile file.
 
 ## Running scripts directly
 
@@ -62,9 +67,10 @@ Key variables in `.env`:
 
 `input/` => **User-provided files.**
 - `resume.txt` (your resume text),
-- `search_profiles.json` (job search queries and filters)
+- `search_profiles_indeed.json` (Indeed queries and filters),
+- `search_profiles_riovagas.json` (Rio Vagas queries, accepted locations and days_back)
 
-`output/` => **Generated results.**
-- `JOB_CARDS_*.json` (discovered listings)
-- `JOB_DESCRIPTION_*.json` (full details)
-- `JOB_EVALUATION_*.json` (LLM ratings), and debug HTML snapshots
+`output/` => **Generated results** (per site and per day).
+- `JOB_CARDS_<site>_<date>.json` (discovered listings)
+- `JOB_DESCRIPTION_<site>_<date>.json` (full details)
+- `JOB_EVALUATION_<site>_<date>.json` (LLM ratings), and the Markdown report
